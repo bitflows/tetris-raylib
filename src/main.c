@@ -8,38 +8,53 @@
 #define SCREEN_W 1280
 #define SCREEN_H 720
 
+// Bloom/glow post-processing fragment shader (GLSL 330). Samples a neighborhood
+// of the scene texture and adds a glow. Uses the default vertex shader, so it is
+// embedded as a string (no external shader files -> self-contained cross-platform).
+static const char *BLOOM_FS =
+    "#version 330\n"
+    "in vec2 fragTexCoord;\n"
+    "in vec4 fragColor;\n"
+    "uniform sampler2D texture0;\n"
+    "uniform vec4 colDiffuse;\n"
+    "out vec4 finalColor;\n"
+    "const vec2 size = vec2(1280.0, 720.0);\n"
+    "const float samples = 7.0;\n"
+    "const float quality = 2.0;\n"
+    "const float threshold = 0.30;\n"
+    "const float intensity = 1.6;\n"
+    "void main() {\n"
+    "    vec4 sum = vec4(0.0);\n"
+    "    vec2 sizeFactor = vec2(1.0) / size * quality;\n"
+    "    vec4 source = texture(texture0, fragTexCoord);\n"
+    "    const int range = 3;\n"
+    "    for (int x = -range; x <= range; x++)\n"
+    "        for (int y = -range; y <= range; y++)\n"
+    "            sum += texture(texture0, fragTexCoord + vec2(x, y) * sizeFactor);\n"
+    "    vec4 blurred = sum / (samples * samples);\n"
+    "    vec3 glow = max(blurred.rgb - vec3(threshold), vec3(0.0));\n"
+    "    finalColor = vec4(source.rgb + glow * intensity, source.a) * colDiffuse;\n"
+    "}\n";
+
 // ----- horizontal auto-shift (DAS / ARR) -----
-static const float DAS = 0.16f;   // delay before auto-repeat begins
-static const float ARR = 0.045f;  // repeat interval while held
+static const float DAS = 0.16f;
+static const float ARR = 0.045f;
 
-typedef struct {
-    bool held;
-    float timer;
-    float next;
-} HorizontalShift;
-
+typedef struct { bool held; float timer; float next; } HorizontalShift;
 static HorizontalShift left_shift = { false, 0.0f, DAS };
 static HorizontalShift right_shift = { false, 0.0f, DAS };
 
 static void update_horizontal_shift(HorizontalShift *s, Game *g, bool down, bool to_left, float dt) {
-    if (!down) {
-        s->held = false;
-        s->timer = 0.0f;
-        s->next = DAS;
-        return;
-    }
+    if (!down) { s->held = false; s->timer = 0.0f; s->next = DAS; return; }
     if (!s->held) {
         if (to_left) game_move_left(g); else game_move_right(g);
-        s->held = true;
-        s->timer = 0.0f;
-        s->next = DAS;
+        s->held = true; s->timer = 0.0f; s->next = DAS;
         return;
     }
     s->timer += dt;
     if (s->timer >= s->next) {
         if (to_left) game_move_left(g); else game_move_right(g);
-        s->next = ARR;
-        s->timer = 0.0f;
+        s->next = ARR; s->timer = 0.0f;
     }
 }
 
@@ -106,6 +121,10 @@ int main(void) {
     SetExitKey(KEY_ESCAPE);
     render3d_init_background(SCREEN_W, SCREEN_H);
 
+    // Post-processing: render the scene to a texture, then draw it back with bloom.
+    RenderTexture2D target = LoadRenderTexture(SCREEN_W, SCREEN_H);
+    Shader bloom = LoadShaderFromMemory(NULL, BLOOM_FS);
+
     Camera3D camera = render3d_make_camera();
     Game game;
     game_init(&game, (unsigned int)time(NULL));
@@ -117,17 +136,30 @@ int main(void) {
         handle_input(&game, dt);
         game_update(&game, dt);
 
-        BeginDrawing();
+        // Draw the scene (background + 3D playfield) into the render texture.
+        BeginTextureMode(target);
             ClearBackground((Color){ 6, 7, 14, 255 });
             render3d_draw_background(SCREEN_W, SCREEN_H, time);
             BeginMode3D(camera);
                 render3d_draw_playfield(&game);
             EndMode3D();
+        EndTextureMode();
+
+        BeginDrawing();
+            ClearBackground((Color){ 6, 7, 14, 255 });
+            BeginShaderMode(bloom);
+                // Render texture is y-flipped in OpenGL coordinates.
+                DrawTextureRec(target.texture,
+                    (Rectangle){ 0, 0, (float)target.texture.width, -(float)target.texture.height },
+                    (Vector2){ 0, 0 }, WHITE);
+            EndShaderMode();
             draw_hud(&game);
             draw_overlays(&game);
         EndDrawing();
     }
 
+    UnloadRenderTexture(target);
+    UnloadShader(bloom);
     render3d_unload_background();
     CloseWindow();
     return 0;
