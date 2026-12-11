@@ -1,0 +1,91 @@
+#include "scores.h"
+#include "raylib.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int table[SCORE_SLOTS] = { 0 };
+
+// Config file path, created per platform. Forward slashes work on Windows too.
+static const char *scores_path(void) {
+    static char path[512];
+    static char cfg[512];
+    const char *base = NULL;
+#if defined(_WIN32)
+    base = getenv("APPDATA");
+#else
+    base = getenv("XDG_CONFIG_HOME");
+    if (!base || !*base) {
+        const char *home = getenv("HOME");
+        if (home && *home) {
+            snprintf(cfg, sizeof(cfg), "%s/.config", home);
+            base = cfg;
+        }
+    }
+#endif
+    if (!base || !*base) base = ".";
+    snprintf(path, sizeof(path), "%s/tetris3d/scores.txt", base);
+    return path;
+}
+
+static void ensure_dir(void) {
+    char p[512];
+    snprintf(p, sizeof(p), "%s", scores_path());
+    char *slash = strrchr(p, '/');
+    if (slash) {
+        *slash = '\0';
+        MakeDirectory(p);
+    }
+}
+
+static void scores_save(void) {
+    char buf[128];
+    int n = 0;
+    for (int i = 0; i < SCORE_SLOTS && n < (int)sizeof(buf) - 16; i++) {
+        if (table[i] > 0)
+            n += snprintf(buf + n, (size_t)sizeof(buf) - (size_t)n, "%d\n", table[i]);
+    }
+    ensure_dir();
+    SaveFileData(scores_path(), buf, n);
+}
+
+void scores_load(void) {
+    memset(table, 0, sizeof(table));
+    int size = 0;
+    unsigned char *data = LoadFileData(scores_path(), &size);
+    if (!data) return;
+    char buf[256];
+    if (size > (int)sizeof(buf) - 1) size = (int)sizeof(buf) - 1;
+    memcpy(buf, data, (size_t)size);
+    buf[size] = '\0';
+    UnloadFileData(data);
+
+    int slot = 0;
+    const char *p = buf;
+    while (slot < SCORE_SLOTS) {
+        char *end = NULL;
+        long v = strtol(p, &end, 10);
+        if (end == p) break;             // no more numbers in the file
+        if (v > 0) table[slot++] = (int)v;
+        p = end;
+    }
+}
+
+int scores_best(void) {
+    return table[0];
+}
+
+const int *scores_table(void) {
+    return table;
+}
+
+bool scores_record(int score) {
+    if (score <= 0) return false;
+    int i = 0;
+    while (i < SCORE_SLOTS && table[i] >= score) i++;
+    if (i >= SCORE_SLOTS) return false;  // does not make the top 5
+    for (int j = SCORE_SLOTS - 1; j > i; j--) table[j] = table[j - 1];
+    table[i] = score;
+    scores_save();
+    return true;
+}

@@ -2,6 +2,7 @@
 #include "game.h"
 #include "render3d.h"
 #include "audio.h"
+#include "scores.h"
 #include "tetromino.h"
 #include <stdio.h>
 #include <time.h>
@@ -54,6 +55,7 @@ static bool was_over = false; // previous game_over state (for the death event)
 // ----- game states -----
 typedef enum { STATE_MENU, STATE_PLAY } GameState;
 static GameState state = STATE_MENU;
+static bool new_best = false;   // whether the last game set a new high score
 
 static void update_horizontal_shift(HorizontalShift *s, Game *g, bool down, bool to_left, float dt) {
     if (!down) { s->held = false; s->timer = 0.0f; s->next = DAS; return; }
@@ -75,6 +77,7 @@ static void start_game(Game *g) {
     seen_serial = g->lock_serial;
     flash = 0.0f;
     was_over = false;
+    new_best = false;
     render3d_reset_fx();
     state = STATE_PLAY;
     audio_music_resume();
@@ -170,6 +173,15 @@ static void draw_menu(float time) {
     const char *line2 = "Down/S soft drop   C hold   P pause   M music   Esc quit";
     DrawText(line1, SCREEN_W / 2 - MeasureText(line1, 18) / 2, 430, 18, GRAY);
     DrawText(line2, SCREEN_W / 2 - MeasureText(line2, 18) / 2, 458, 18, GRAY);
+    if (scores_best() > 0) {
+        const int *t = scores_table();
+        DrawText("HIGH SCORES", SCREEN_W - 240, 170, 20, LIGHTGRAY);
+        for (int i = 0; i < SCORE_SLOTS; i++) {
+            char b[32];
+            snprintf(b, sizeof(b), "%d.  %d", i + 1, t[i]);
+            DrawText(b, SCREEN_W - 240, 202 + i * 26, 20, t[i] > 0 ? RAYWHITE : GRAY);
+        }
+    }
 }
 
 static void draw_overlays(const Game *g) {
@@ -182,8 +194,11 @@ static void draw_overlays(const Game *g) {
         DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(BLACK, 0.65f));
         const char *msg = "GAME OVER";
         DrawText(msg, SCREEN_W / 2 - MeasureText(msg, 48) / 2, SCREEN_H / 2 - 70, 48, RED);
-        char buf[64];
-        snprintf(buf, sizeof(buf), "Score %d   -   press R to restart", g->score);
+        char buf[96];
+        if (new_best)
+            snprintf(buf, sizeof(buf), "NEW BEST!  Score %d   -   press R to play again", g->score);
+        else
+            snprintf(buf, sizeof(buf), "Score %d   Best %d   -   press R to restart", g->score, scores_best());
         DrawText(buf, SCREEN_W / 2 - MeasureText(buf, 22) / 2, SCREEN_H / 2 - 10, 22, RAYWHITE);
     }
 }
@@ -194,6 +209,7 @@ int main(void) {
     SetExitKey(KEY_ESCAPE);
     render3d_init_background(SCREEN_W, SCREEN_H);
     audio_init();
+    scores_load();
 
     // Post-processing: render the scene to a texture, then draw it back with bloom.
     RenderTexture2D target = LoadRenderTexture(SCREEN_W, SCREEN_H);
@@ -231,6 +247,7 @@ int main(void) {
         if (game.game_over && !was_over) {
             audio_music_stop();
             audio_game_over();
+            new_best = scores_record(game.score);
         }
         was_over = game.game_over;
         if (flash > 0.0f) {
