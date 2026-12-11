@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxinerama-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libxext-dev libxfixes-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Logic tests (Linux)
+        if: runner.os == 'Linux'
+        run: ./build/test_logic
+
+      - name: Logic tests (Windows)
+        if: runner.os == 'Windows'
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Smoke-run under virtual display (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a ./build/tetris &
+          pid=$!
+          sleep 4
+          if kill -0 "$pid" 2>/dev/null; then
+            kill "$pid"
+            echo "smoke run OK: game stayed alive for 4s"
+          else
+            echo "game exited early"
+            exit 1
+          fi
