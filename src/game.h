@@ -37,10 +37,10 @@ typedef struct {
 
 void game_init(Game *g, unsigned int seed);
 void game_update(Game *g, float dt);          // gravity + locking
-void game_move_left(Game *g);
-void game_move_right(Game *g);
-void game_rotate_cw(Game *g);
-void game_rotate_ccw(Game *g);
+bool game_move_left(Game *g);                 // true if the move happened
+bool game_move_right(Game *g);                // true if the move happened
+bool game_rotate_cw(Game *g);                 // true if the rotation happened
+bool game_rotate_ccw(Game *g);                // true if the rotation happened
 void game_soft_drop(Game *g);
 void game_hard_drop(Game *g);
 

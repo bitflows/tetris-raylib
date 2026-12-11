@@ -116,6 +116,15 @@ static void test_lock_increments_serial(void) {
     CHECK(g.last_lock_type >= TETROMINO_I && g.last_lock_type < TETROMINO_COUNT);
 }
 
+static void test_move_and_rotate_status(void) {
+    Game g;
+    game_init(&g, 1u);
+    CHECK(game_move_left(&g) == true);       // room to the left at spawn
+    CHECK(game_rotate_cw(&g) == true);       // open board, rotation succeeds
+    for (int i = 0; i < 12; i++) game_move_left(&g);
+    CHECK(game_move_left(&g) == false);      // against the wall
+}
+
 int main(void) {
     printf("Running game-logic tests...\n");
     test_piece_shapes();
@@ -126,6 +135,7 @@ int main(void) {
     test_blocked_spawn_is_invalid();
     test_clear_records_event();
     test_lock_increments_serial();
+    test_move_and_rotate_status();
     printf("tests run: %d, failed: %d\n", g_run, g_failed);
     return g_failed ? 1 : 0;
 }

@@ -28,6 +28,7 @@ add_executable(tetris
     src/tetromino.c
     src/game.c
     src/render3d.c
+    src/audio.c
 )
 target_link_libraries(tetris PRIVATE raylib)
 target_include_directories(tetris PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -51,5 +52,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     src/tetromino.c
     src/game.c
     src/render3d.c
+    src/audio.c
     tests/test_logic.c
 )

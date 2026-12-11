@@ -1,0 +1,26 @@
+#ifndef TETRIS_AUDIO_H
+#define TETRIS_AUDIO_H
+
+// Procedural audio: every sound effect and the music loop are synthesized at
+// startup, so the game ships without any audio asset files (self-contained
+// cross-platform build). All functions are safe no-ops when no audio device
+// is available (e.g. headless / CI).
+
+void audio_init(void);       // init device, synthesize SFX + music, start playback
+void audio_shutdown(void);
+void audio_update(void);     // pump the music stream (call once per frame)
+
+// One-shot sound effects.
+void audio_move(void);
+void audio_rotate(void);
+void audio_lock(void);
+void audio_drop(void);
+void audio_clear(int lines); // rising chime, pitched by the number of lines
+void audio_game_over(void);
+
+// Music control (M key / pause / game-over transitions).
+void audio_toggle_music(void);
+void audio_music_stop(void);
+void audio_music_resume(void);
+
+#endif // TETRIS_AUDIO_H

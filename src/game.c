@@ -126,16 +126,22 @@ void game_update(Game *g, float dt) {
     }
 }
 
-void game_move_left(Game *g) {
-    if (g->game_over || g->paused) return;
-    if (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x - 1, g->cur_y))
+bool game_move_left(Game *g) {
+    if (g->game_over || g->paused) return false;
+    if (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x - 1, g->cur_y)) {
         g->cur_x -= 1;
+        return true;
+    }
+    return false;
 }
 
-void game_move_right(Game *g) {
-    if (g->game_over || g->paused) return;
-    if (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x + 1, g->cur_y))
+bool game_move_right(Game *g) {
+    if (g->game_over || g->paused) return false;
+    if (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x + 1, g->cur_y)) {
         g->cur_x += 1;
+        return true;
+    }
+    return false;
 }
 
 // Attempt a rotation, trying a few wall-kick offsets if the rotated position
@@ -155,14 +161,14 @@ static bool try_rotate(Game *g, int new_rot) {
     return false;
 }
 
-void game_rotate_cw(Game *g) {
-    if (g->game_over || g->paused) return;
-    try_rotate(g, (g->cur_rot + 1) % ROTATION_COUNT);
+bool game_rotate_cw(Game *g) {
+    if (g->game_over || g->paused) return false;
+    return try_rotate(g, (g->cur_rot + 1) % ROTATION_COUNT);
 }
 
-void game_rotate_ccw(Game *g) {
-    if (g->game_over || g->paused) return;
-    try_rotate(g, (g->cur_rot + ROTATION_COUNT - 1) % ROTATION_COUNT);
+bool game_rotate_ccw(Game *g) {
+    if (g->game_over || g->paused) return false;
+    return try_rotate(g, (g->cur_rot + ROTATION_COUNT - 1) % ROTATION_COUNT);
 }
 
 void game_soft_drop(Game *g) {

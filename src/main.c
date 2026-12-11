@@ -1,6 +1,7 @@
 #include "raylib.h"
 #include "game.h"
 #include "render3d.h"
+#include "audio.h"
 #include "tetromino.h"
 #include <stdio.h>
 #include <time.h>
@@ -47,11 +48,13 @@ static HorizontalShift right_shift = { false, 0.0f, DAS };
 // ----- effects state (driven by lock/clear events) -----
 static int seen_serial = 0;   // last-consumed game.lock_serial
 static float flash = 0.0f;    // line-clear screen flash timer (seconds)
+static bool was_over = false; // previous game_over state (for the death event)
 
 static void update_horizontal_shift(HorizontalShift *s, Game *g, bool down, bool to_left, float dt) {
     if (!down) { s->held = false; s->timer = 0.0f; s->next = DAS; return; }
     if (!s->held) {
-        if (to_left) game_move_left(g); else game_move_right(g);
+        bool moved = to_left ? game_move_left(g) : game_move_right(g);
+        if (moved) audio_move();
         s->held = true; s->timer = 0.0f; s->next = DAS;
         return;
     }
@@ -69,20 +72,28 @@ static void handle_input(Game *g, float dt) {
             seen_serial = g->lock_serial;
             flash = 0.0f;
             render3d_reset_fx();
+            audio_music_resume();
         }
         return;
     }
-    if (IsKeyPressed(KEY_P)) g->paused = !g->paused;
+    if (IsKeyPressed(KEY_P)) {
+        g->paused = !g->paused;
+        if (g->paused) audio_music_stop(); else audio_music_resume();
+    }
+    if (IsKeyPressed(KEY_M)) audio_toggle_music();
     if (g->paused) return;
 
     update_horizontal_shift(&left_shift, g, IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A), true, dt);
     update_horizontal_shift(&right_shift, g, IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D), false, dt);
 
-    if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W) || IsKeyPressed(KEY_X)) game_rotate_cw(g);
-    if (IsKeyPressed(KEY_Z)) game_rotate_ccw(g);
+    if ((IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W) || IsKeyPressed(KEY_X)) && game_rotate_cw(g))
+        audio_rotate();
+    if (IsKeyPressed(KEY_Z) && game_rotate_ccw(g))
+        audio_rotate();
     if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) game_soft_drop(g);
     if (IsKeyPressed(KEY_SPACE)) {
         game_hard_drop(g);
+        audio_drop();
         render3d_shake(0.12f);
     }
 }
@@ -132,6 +143,7 @@ int main(void) {
     SetTargetFPS(60);
     SetExitKey(KEY_ESCAPE);
     render3d_init_background(SCREEN_W, SCREEN_H);
+    audio_init();
 
     // Post-processing: render the scene to a texture, then draw it back with bloom.
     RenderTexture2D target = LoadRenderTexture(SCREEN_W, SCREEN_H);
@@ -145,6 +157,7 @@ int main(void) {
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
         float time = GetTime();
+        audio_update();
 
         handle_input(&game, dt);
         game_update(&game, dt);
@@ -154,14 +167,22 @@ int main(void) {
             seen_serial = game.lock_serial;
             render3d_shake(0.10f);
             if (game.last_cleared > 0) {
+                audio_clear(game.last_cleared);
                 Color c = tetromino_color(game.last_lock_type);
                 for (int i = 0; i < game.last_cleared && i < 4; i++)
                     render3d_emit_line_burst(game.last_clear_rows[i], c);
                 render3d_shake(0.30f + 0.20f * (float)game.last_cleared);
                 flash = 0.25f + 0.10f * (float)game.last_cleared;
                 if (flash > 0.55f) flash = 0.55f;
+            } else {
+                audio_lock();
             }
         }
+        if (game.game_over && !was_over) {
+            audio_music_stop();
+            audio_game_over();
+        }
+        was_over = game.game_over;
         if (flash > 0.0f) {
             flash -= dt * 1.6f;
             if (flash < 0.0f) flash = 0.0f;
@@ -194,6 +215,7 @@ int main(void) {
         EndDrawing();
     }
 
+    audio_shutdown();
     UnloadRenderTexture(target);
     UnloadShader(bloom);
     render3d_unload_background();
