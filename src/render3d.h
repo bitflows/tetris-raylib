@@ -15,4 +15,10 @@ Camera3D render3d_make_camera(void);
 // Call between BeginMode3D(camera) and EndMode3D().
 void render3d_draw_playfield(const Game *g);
 
+// Background: a vertical gradient plus an animated, twinkling starfield.
+// Initialize once after the window exists, draw each frame, unload on exit.
+void render3d_init_background(int screenW, int screenH);
+void render3d_draw_background(int screenW, int screenH, float time);
+void render3d_unload_background(void);
+
 #endif // TETRIS_RENDER3D_H

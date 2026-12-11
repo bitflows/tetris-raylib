@@ -5,6 +5,9 @@
 #include <stdio.h>
 #include <time.h>
 
+#define SCREEN_W 1280
+#define SCREEN_H 720
+
 // ----- horizontal auto-shift (DAS / ARR) -----
 static const float DAS = 0.16f;   // delay before auto-repeat begins
 static const float ARR = 0.045f;  // repeat interval while held
@@ -62,7 +65,7 @@ static void draw_next_preview(const Game *g) {
     int box = tetromino_box_size(g->next);
     const int *m = tetromino_matrix(g->next, 0);
     const int cell = 20;
-    int px = GetScreenWidth() - box * cell - 40;
+    int px = SCREEN_W - box * cell - 40;
     int py = 64;
     DrawText("NEXT", px, py - 28, 16, LIGHTGRAY);
     Color c = tetromino_color(g->next);
@@ -78,29 +81,30 @@ static void draw_hud(const Game *g) {
     DrawText(TextFormat("LINES  %d", g->lines), 24, 88, 22, RAYWHITE);
     draw_next_preview(g);
     DrawText("Move: Arrows/A-D   Rotate: Up/W/X (Z = ccw)   Hard drop: Space   Soft: Down/S   Pause: P",
-             24, GetScreenHeight() - 28, 15, GRAY);
+             24, SCREEN_H - 28, 15, GRAY);
 }
 
 static void draw_overlays(const Game *g) {
     if (g->paused && !g->game_over) {
-        DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(BLACK, 0.5f));
+        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(BLACK, 0.5f));
         const char *msg = "PAUSED";
-        DrawText(msg, GetScreenWidth() / 2 - MeasureText(msg, 40) / 2, GetScreenHeight() / 2 - 20, 40, RAYWHITE);
+        DrawText(msg, SCREEN_W / 2 - MeasureText(msg, 40) / 2, SCREEN_H / 2 - 20, 40, RAYWHITE);
     }
     if (g->game_over) {
-        DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(BLACK, 0.65f));
+        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(BLACK, 0.65f));
         const char *msg = "GAME OVER";
-        DrawText(msg, GetScreenWidth() / 2 - MeasureText(msg, 48) / 2, GetScreenHeight() / 2 - 70, 48, RED);
+        DrawText(msg, SCREEN_W / 2 - MeasureText(msg, 48) / 2, SCREEN_H / 2 - 70, 48, RED);
         char buf[64];
         snprintf(buf, sizeof(buf), "Score %d   -   press R to restart", g->score);
-        DrawText(buf, GetScreenWidth() / 2 - MeasureText(buf, 22) / 2, GetScreenHeight() / 2 - 10, 22, RAYWHITE);
+        DrawText(buf, SCREEN_W / 2 - MeasureText(buf, 22) / 2, SCREEN_H / 2 - 10, 22, RAYWHITE);
     }
 }
 
 int main(void) {
-    InitWindow(1280, 720, "Tetris 3D");
+    InitWindow(SCREEN_W, SCREEN_H, "Tetris 3D");
     SetTargetFPS(60);
     SetExitKey(KEY_ESCAPE);
+    render3d_init_background(SCREEN_W, SCREEN_H);
 
     Camera3D camera = render3d_make_camera();
     Game game;
@@ -108,12 +112,14 @@ int main(void) {
 
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
+        float time = GetTime();
 
         handle_input(&game, dt);
         game_update(&game, dt);
 
         BeginDrawing();
-            ClearBackground((Color){ 12, 14, 24, 255 });
+            ClearBackground((Color){ 6, 7, 14, 255 });
+            render3d_draw_background(SCREEN_W, SCREEN_H, time);
             BeginMode3D(camera);
                 render3d_draw_playfield(&game);
             EndMode3D();
@@ -122,6 +128,7 @@ int main(void) {
         EndDrawing();
     }
 
+    render3d_unload_background();
     CloseWindow();
     return 0;
 }
