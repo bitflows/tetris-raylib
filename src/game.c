@@ -58,7 +58,8 @@ static void apply_score(Game *g, int cleared) {
     }
 }
 
-static void spawn_next(Game *g) {
+// Promote the next piece to current (used by lock and by an empty hold).
+static void take_next_piece(Game *g) {
     g->current = g->next;
     g->next = tetromino_bag_next(&g->bag);
     g->cur_rot = 0;
@@ -69,6 +70,10 @@ static void spawn_next(Game *g) {
     if (!game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, g->cur_y)) {
         g->game_over = true;
     }
+}
+
+static void spawn_next(Game *g) {
+    take_next_piece(g);
 }
 
 static void lock_piece(Game *g) {
@@ -88,6 +93,7 @@ static void lock_piece(Game *g) {
     int cleared = game_clear_lines(g);
     g->lock_serial++;
     apply_score(g, cleared);
+    g->hold_used = false;
     spawn_next(g);
 }
 
@@ -111,6 +117,8 @@ void game_init(Game *g, unsigned int seed) {
     g->last_cleared = 0;
     memset(g->last_clear_rows, 0, sizeof(g->last_clear_rows));
     g->last_lock_type = TETROMINO_I;
+    g->hold_piece = -1;
+    g->hold_used = false;
 }
 
 void game_update(Game *g, float dt) {
@@ -191,4 +199,28 @@ void game_hard_drop(Game *g) {
     }
     g->score += dist * 2;
     lock_piece(g);
+}
+
+bool game_hold(Game *g) {
+    if (g->game_over || g->paused || g->hold_used) return false;
+    if (g->hold_piece < 0) {
+        // Empty hold: stash the current piece, promote the next one.
+        g->hold_piece = (int)g->current;
+        take_next_piece(g);
+    } else {
+        // Swap: the held piece becomes current, the old current is stashed.
+        TetrominoType held = (TetrominoType)g->hold_piece;
+        g->hold_piece = (int)g->current;
+        g->current = held;
+        g->cur_rot = 0;
+        int box = tetromino_box_size(g->current);
+        g->cur_x = (BOARD_WIDTH - box) / 2;
+        g->cur_y = 0;
+        g->drop_timer = 0.0f;
+        if (!game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, g->cur_y)) {
+            g->game_over = true;
+        }
+    }
+    g->hold_used = true;
+    return true;
 }

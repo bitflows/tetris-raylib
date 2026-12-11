@@ -11,6 +11,7 @@ The gameplay is a classic 10×20 grid; the "3D" is in the presentation — a per
 - **7-bag randomizer** (fair piece distribution)
 - Gravity that speeds up as levels rise, soft/hard drop, lock & line-clear with row shifting
 - Standard scoring (100 / 300 / 500 / 800 × level) and level progression
+- **Hold piece** (`C`/`Shift`, one hold per piece) with a dimmed "spent" state
 - 3D playfield: tray, colored cubes, ghost piece, next-piece preview
 - Particle bursts, camera shake, and a screen flash on line clears
 - Procedurally synthesized sound effects and a looping music track — no audio
@@ -28,6 +29,7 @@ The gameplay is a classic 10×20 grid; the "3D" is in the presentation — a per
 | Rotate CCW      | `Z`                           |
 | Soft drop       | `↓` or `S`                    |
 | Hard drop       | `Space`                       |
+| Hold piece      | `C` or `Shift`                |
 | Pause           | `P`                           |
 | Toggle music    | `M`                           |
 | Restart (after game over) | `R`               |

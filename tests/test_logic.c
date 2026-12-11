@@ -125,6 +125,26 @@ static void test_move_and_rotate_status(void) {
     CHECK(game_move_left(&g) == false);      // against the wall
 }
 
+static void test_hold_piece(void) {
+    Game g;
+    game_init(&g, 1u);
+    CHECK(g.hold_piece == -1);
+    CHECK(g.hold_used == false);
+    TetrominoType first = g.current;
+    TetrominoType nxt = g.next;
+    CHECK(game_hold(&g) == true);
+    CHECK(g.hold_piece == (int)first);
+    CHECK(g.current == nxt);              // next was promoted
+    CHECK(g.hold_used == true);
+    CHECK(game_hold(&g) == false);        // only once per piece
+    game_hard_drop(&g);                   // lock resets the hold allowance
+    CHECK(g.hold_used == false);
+    CHECK(game_hold(&g) == true);         // swap back
+    CHECK(g.current == first);
+    CHECK(g.hold_piece >= 0);
+    CHECK(g.hold_piece != (int)first);    // now holds the previously current piece
+}
+
 int main(void) {
     printf("Running game-logic tests...\n");
     test_piece_shapes();
@@ -136,6 +156,7 @@ int main(void) {
     test_clear_records_event();
     test_lock_increments_serial();
     test_move_and_rotate_status();
+    test_hold_piece();
     printf("tests run: %d, failed: %d\n", g_run, g_failed);
     return g_failed ? 1 : 0;
 }

@@ -90,6 +90,9 @@ static void handle_input(Game *g, float dt) {
         audio_rotate();
     if (IsKeyPressed(KEY_Z) && game_rotate_ccw(g))
         audio_rotate();
+    if (IsKeyPressed(KEY_C) || IsKeyPressed(KEY_LEFT_SHIFT)) {
+        if (game_hold(g)) audio_rotate();
+    }
     if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) game_soft_drop(g);
     if (IsKeyPressed(KEY_SPACE)) {
         game_hard_drop(g);
@@ -113,12 +116,32 @@ static void draw_next_preview(const Game *g) {
                 DrawRectangle(px + j * cell, py + i * cell, cell - 2, cell - 2, c);
 }
 
+static void draw_hold_preview(const Game *g) {
+    DrawText("HOLD", 24, 128, 16, LIGHTGRAY);
+    if (g->hold_piece < 0) {
+        DrawRectangleLines(24, 152, 84, 64, (Color){ 60, 66, 100, 255 });
+        return;
+    }
+    TetrominoType t = (TetrominoType)g->hold_piece;
+    int box = tetromino_box_size(t);
+    const int *m = tetromino_matrix(t, 0);
+    const int cell = 20;
+    Color c = tetromino_color(t);
+    float alpha = g->hold_used ? 0.35f : 1.0f;   // dimmed while hold is spent
+    for (int i = 0; i < box; i++)
+        for (int j = 0; j < box; j++)
+            if (m[i * box + j])
+                DrawRectangle(24 + j * cell, 152 + i * cell, cell - 2, cell - 2,
+                              Fade(c, alpha));
+}
+
 static void draw_hud(const Game *g) {
     DrawText(TextFormat("SCORE  %d", g->score), 24, 24, 22, RAYWHITE);
     DrawText(TextFormat("LEVEL  %d", g->level), 24, 56, 22, RAYWHITE);
     DrawText(TextFormat("LINES  %d", g->lines), 24, 88, 22, RAYWHITE);
+    draw_hold_preview(g);
     draw_next_preview(g);
-    DrawText("Move: Arrows/A-D   Rotate: Up/W/X (Z = ccw)   Hard drop: Space   Soft: Down/S   Pause: P",
+    DrawText("Move: Arrows/A-D   Rotate: Up/W/X (Z = ccw)   Hard drop: Space   Soft: Down/S   Hold: C   Pause: P   Music: M",
              24, SCREEN_H - 28, 15, GRAY);
 }
 

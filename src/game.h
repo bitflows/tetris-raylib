@@ -31,6 +31,10 @@ typedef struct {
     int last_clear_rows[4];       // rows cleared by the most recent lock
     TetrominoType last_lock_type; // type of the most recently locked piece
 
+    // Hold piece.
+    int hold_piece;               // held piece type (-1 = none)
+    bool hold_used;               // hold already used for the current piece
+
     bool game_over;
     bool paused;
 } Game;
@@ -43,6 +47,7 @@ bool game_rotate_cw(Game *g);                 // true if the rotation happened
 bool game_rotate_ccw(Game *g);                // true if the rotation happened
 void game_soft_drop(Game *g);
 void game_hard_drop(Game *g);
+bool game_hold(Game *g);          // hold or swap the current piece (once per piece)
 
 // True if piece `t` at rotation `rot` placed with bounding-box top-left (x, y)
 // does not overlap walls, the floor, or already-locked cells. Cells above the
