@@ -1,0 +1,107 @@
+// Unit tests for the platform-independent game logic. No raylib / no display.
+#include <stdio.h>
+#include "game.h"
+#include "tetromino.h"
+
+static int g_run = 0;
+static int g_failed = 0;
+
+#define CHECK(cond) \
+    do { \
+        g_run++; \
+        if (!(cond)) { \
+            g_failed++; \
+            printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+        } \
+    } while (0)
+
+static void test_piece_shapes(void) {
+    for (int t = 0; t < TETROMINO_COUNT; t++) {
+        TetrominoType type = (TetrominoType)t;
+        int box = tetromino_box_size(type);
+        CHECK(box == 2 || box == 3 || box == 4);
+        for (int r = 0; r < ROTATION_COUNT; r++) {
+            const int *m = tetromino_matrix(type, r);
+            int cells = 0;
+            for (int i = 0; i < box * box; i++) cells += m[i];
+            CHECK(cells == 4); // every tetromino has exactly 4 cells
+        }
+    }
+}
+
+static void test_seven_bag(void) {
+    TetrominoBag bag;
+    tetromino_bag_init(&bag, 12345u);
+    int seen[TETROMINO_COUNT] = { 0 };
+    for (int i = 0; i < TETROMINO_COUNT; i++) {
+        TetrominoType p = tetromino_bag_next(&bag);
+        CHECK(p >= TETROMINO_I && p < TETROMINO_COUNT);
+        seen[p]++;
+    }
+    for (int i = 0; i < TETROMINO_COUNT; i++) CHECK(seen[i] == 1);
+
+    // The next bag must also be a complete permutation.
+    int seen2[TETROMINO_COUNT] = { 0 };
+    for (int i = 0; i < TETROMINO_COUNT; i++) seen2[tetromino_bag_next(&bag)]++;
+    for (int i = 0; i < TETROMINO_COUNT; i++) CHECK(seen2[i] == 1);
+}
+
+static void test_line_clear_single(void) {
+    Game g;
+    game_init(&g, 1u);
+    for (int x = 0; x < BOARD_WIDTH; x++) g.cells[BOARD_HEIGHT - 1][x] = 1;
+    int cleared = game_clear_lines(&g);
+    CHECK(cleared == 1);
+    bool empty = true;
+    for (int x = 0; x < BOARD_WIDTH; x++) if (g.cells[BOARD_HEIGHT - 1][x]) empty = false;
+    CHECK(empty);
+}
+
+static void test_line_clear_shifts_rows_down(void) {
+    Game g;
+    game_init(&g, 1u);
+    g.cells[BOARD_HEIGHT - 2][3] = 7; // marker in the row above the bottom
+    for (int x = 0; x < BOARD_WIDTH; x++) g.cells[BOARD_HEIGHT - 1][x] = 1;
+    int cleared = game_clear_lines(&g);
+    CHECK(cleared == 1);
+    CHECK(g.cells[BOARD_HEIGHT - 1][3] == 7); // marker shifted down one row
+}
+
+static void test_hard_drop_locks_and_scores(void) {
+    Game g;
+    game_init(&g, 1u);
+    int score0 = g.score;
+    game_hard_drop(&g);
+    int filled = 0;
+    for (int y = 0; y < BOARD_HEIGHT; y++)
+        for (int x = 0; x < BOARD_WIDTH; x++)
+            if (g.cells[y][x]) filled++;
+    CHECK(filled == 4);        // one tetromino contributes 4 cells
+    CHECK(g.score > score0);   // hard drop awards points
+    CHECK(g.game_over == false);
+}
+
+static void test_blocked_spawn_is_invalid(void) {
+    Game g;
+    game_init(&g, 1u);
+    // Occupy the top spawn region so a fresh piece cannot appear there.
+    for (int y = 0; y < 3; y++)
+        for (int x = 0; x < BOARD_WIDTH; x++)
+            g.cells[y][x] = 1;
+    TetrominoType t = TETROMINO_T;
+    int box = tetromino_box_size(t);
+    int sx = (BOARD_WIDTH - box) / 2;
+    CHECK(!game_is_valid_position(&g, t, 0, sx, 0));
+}
+
+int main(void) {
+    printf("Running game-logic tests...\n");
+    test_piece_shapes();
+    test_seven_bag();
+    test_line_clear_single();
+    test_line_clear_shifts_rows_down();
+    test_hard_drop_locks_and_scores();
+    test_blocked_spawn_is_invalid();
+    printf("tests run: %d, failed: %d\n", g_run, g_failed);
+    return g_failed ? 1 : 0;
+}

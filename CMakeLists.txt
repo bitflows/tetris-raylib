@@ -25,10 +25,27 @@ FetchContent_MakeAvailable(raylib)
 # ---------------------------------------------------------------------------
 add_executable(tetris
     src/main.c
+    src/tetromino.c
+    src/game.c
 )
 target_link_libraries(tetris PRIVATE raylib)
+target_include_directories(tetris PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+# Unit tests for the platform-independent game logic (no raylib required).
+add_executable(test_logic
+    tests/test_logic.c
+    src/tetromino.c
+    src/game.c
+)
+target_include_directories(test_logic PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+enable_testing()
+add_test(NAME logic COMMAND test_logic)
 
 # Nicer folder grouping in IDEs (Visual Studio, Xcode, etc.)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     src/main.c
+    src/tetromino.c
+    src/game.c
+    tests/test_logic.c
 )

@@ -1,0 +1,49 @@
+#ifndef TETRIS_GAME_H
+#define TETRIS_GAME_H
+
+#include <stdbool.h>
+#include "tetromino.h"
+
+#define BOARD_WIDTH  10
+#define BOARD_HEIGHT 20
+
+typedef struct {
+    // Grid. 0 = empty, otherwise the tetromino type + 1 (used for coloring).
+    int cells[BOARD_HEIGHT][BOARD_WIDTH];
+
+    TetrominoType current;   // piece currently falling
+    TetrominoType next;      // preview of the following piece
+    int cur_rot;             // current rotation state (0..3)
+    int cur_x, cur_y;        // top-left of the current piece's bounding box
+
+    TetrominoBag bag;        // 7-bag randomizer
+
+    int score;
+    int lines;
+    int level;
+
+    float drop_interval;     // seconds per gravity step
+    float drop_timer;        // accumulator toward the next gravity step
+
+    bool game_over;
+    bool paused;
+} Game;
+
+void game_init(Game *g, unsigned int seed);
+void game_update(Game *g, float dt);          // gravity + locking
+void game_move_left(Game *g);
+void game_move_right(Game *g);
+void game_rotate_cw(Game *g);
+void game_rotate_ccw(Game *g);
+void game_soft_drop(Game *g);
+void game_hard_drop(Game *g);
+
+// True if piece `t` at rotation `rot` placed with bounding-box top-left (x, y)
+// does not overlap walls, the floor, or already-locked cells. Cells above the
+// top of the board (y < 0) are allowed (pieces enter from above).
+bool game_is_valid_position(const Game *g, TetrominoType t, int rot, int x, int y);
+
+// Clears any fully-filled rows and shifts the rows above down. Returns count.
+int game_clear_lines(Game *g);
+
+#endif // TETRIS_GAME_H

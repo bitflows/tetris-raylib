@@ -1,0 +1,180 @@
+#include "game.h"
+#include <string.h>
+
+// Gravity speed per level (seconds per cell). Gets faster as levels rise.
+static float drop_interval_for_level(int level) {
+    float seconds = 0.8f;
+    for (int i = 1; i < level; i++) seconds *= 0.8f;
+    if (seconds < 0.05f) seconds = 0.05f;
+    return seconds;
+}
+
+bool game_is_valid_position(const Game *g, TetrominoType t, int rot, int x, int y) {
+    int box = tetromino_box_size(t);
+    const int *m = tetromino_matrix(t, rot);
+    for (int i = 0; i < box; i++) {
+        for (int j = 0; j < box; j++) {
+            if (m[i * box + j]) {
+                int bx = x + j;
+                int by = y + i;
+                if (bx < 0 || bx >= BOARD_WIDTH) return false;   // side walls
+                if (by >= BOARD_HEIGHT) return false;            // floor
+                if (by >= 0 && g->cells[by][bx]) return false;   // locked cells
+            }
+        }
+    }
+    return true;
+}
+
+int game_clear_lines(Game *g) {
+    int cleared = 0;
+    for (int y = BOARD_HEIGHT - 1; y >= 0; y--) {
+        bool full = true;
+        for (int x = 0; x < BOARD_WIDTH; x++) {
+            if (!g->cells[y][x]) { full = false; break; }
+        }
+        if (full) {
+            cleared++;
+            // Shift every row above down by one.
+            for (int yy = y; yy > 0; yy--)
+                memcpy(g->cells[yy], g->cells[yy - 1], sizeof(g->cells[yy]));
+            memset(g->cells[0], 0, sizeof(g->cells[0]));
+            y++; // re-check the row that just shifted into this position
+        }
+    }
+    return cleared;
+}
+
+static void apply_score(Game *g, int cleared) {
+    static const int line_scores[5] = { 0, 100, 300, 500, 800 };
+    g->score += line_scores[cleared] * g->level;
+    g->lines += cleared;
+    int new_level = g->lines / 10 + 1;
+    if (new_level != g->level) {
+        g->level = new_level;
+        g->drop_interval = drop_interval_for_level(g->level);
+    }
+}
+
+static void spawn_next(Game *g) {
+    g->current = g->next;
+    g->next = tetromino_bag_next(&g->bag);
+    g->cur_rot = 0;
+    int box = tetromino_box_size(g->current);
+    g->cur_x = (BOARD_WIDTH - box) / 2;
+    g->cur_y = 0;
+    g->drop_timer = 0.0f;
+    if (!game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, g->cur_y)) {
+        g->game_over = true;
+    }
+}
+
+static void lock_piece(Game *g) {
+    int box = tetromino_box_size(g->current);
+    const int *m = tetromino_matrix(g->current, g->cur_rot);
+    for (int i = 0; i < box; i++) {
+        for (int j = 0; j < box; j++) {
+            if (m[i * box + j]) {
+                int bx = g->cur_x + j;
+                int by = g->cur_y + i;
+                if (bx >= 0 && bx < BOARD_WIDTH && by >= 0 && by < BOARD_HEIGHT)
+                    g->cells[by][bx] = (int)g->current + 1;
+            }
+        }
+    }
+    int cleared = game_clear_lines(g);
+    apply_score(g, cleared);
+    spawn_next(g);
+}
+
+void game_init(Game *g, unsigned int seed) {
+    memset(g->cells, 0, sizeof(g->cells));
+    tetromino_bag_init(&g->bag, seed);
+    g->current = tetromino_bag_next(&g->bag);
+    g->next = tetromino_bag_next(&g->bag);
+    g->cur_rot = 0;
+    int box = tetromino_box_size(g->current);
+    g->cur_x = (BOARD_WIDTH - box) / 2;
+    g->cur_y = 0;
+    g->score = 0;
+    g->lines = 0;
+    g->level = 1;
+    g->drop_interval = drop_interval_for_level(1);
+    g->drop_timer = 0.0f;
+    g->game_over = false;
+    g->paused = false;
+}
+
+void game_update(Game *g, float dt) {
+    if (g->game_over || g->paused) return;
+    g->drop_timer += dt;
+    if (g->drop_timer >= g->drop_interval) {
+        g->drop_timer = 0.0f;
+        if (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, g->cur_y + 1)) {
+            g->cur_y += 1;
+        } else {
+            lock_piece(g);
+        }
+    }
+}
+
+void game_move_left(Game *g) {
+    if (g->game_over || g->paused) return;
+    if (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x - 1, g->cur_y))
+        g->cur_x -= 1;
+}
+
+void game_move_right(Game *g) {
+    if (g->game_over || g->paused) return;
+    if (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x + 1, g->cur_y))
+        g->cur_x += 1;
+}
+
+// Attempt a rotation, trying a few wall-kick offsets if the rotated position
+// collides. (A simplified kick set; full SRS tables can be added later.)
+static bool try_rotate(Game *g, int new_rot) {
+    static const int kicks[5][2] = { {0, 0}, {-1, 0}, {1, 0}, {0, -1}, {0, 1} };
+    for (int k = 0; k < 5; k++) {
+        int nx = g->cur_x + kicks[k][0];
+        int ny = g->cur_y + kicks[k][1];
+        if (game_is_valid_position(g, g->current, new_rot, nx, ny)) {
+            g->cur_rot = new_rot;
+            g->cur_x = nx;
+            g->cur_y = ny;
+            return true;
+        }
+    }
+    return false;
+}
+
+void game_rotate_cw(Game *g) {
+    if (g->game_over || g->paused) return;
+    try_rotate(g, (g->cur_rot + 1) % ROTATION_COUNT);
+}
+
+void game_rotate_ccw(Game *g) {
+    if (g->game_over || g->paused) return;
+    try_rotate(g, (g->cur_rot + ROTATION_COUNT - 1) % ROTATION_COUNT);
+}
+
+void game_soft_drop(Game *g) {
+    if (g->game_over || g->paused) return;
+    if (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, g->cur_y + 1)) {
+        g->cur_y += 1;
+        g->score += 1;
+        g->drop_timer = 0.0f;
+    } else {
+        lock_piece(g);
+    }
+}
+
+void game_hard_drop(Game *g) {
+    if (g->game_over || g->paused) return;
+    int dist = 0;
+    while (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, g->cur_y + 1)) {
+        g->cur_y += 1;
+        dist++;
+    }
+    g->score += dist * 2;
+    lock_piece(g);
+}
