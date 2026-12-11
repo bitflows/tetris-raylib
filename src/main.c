@@ -44,6 +44,10 @@ typedef struct { bool held; float timer; float next; } HorizontalShift;
 static HorizontalShift left_shift = { false, 0.0f, DAS };
 static HorizontalShift right_shift = { false, 0.0f, DAS };
 
+// ----- effects state (driven by lock/clear events) -----
+static int seen_serial = 0;   // last-consumed game.lock_serial
+static float flash = 0.0f;    // line-clear screen flash timer (seconds)
+
 static void update_horizontal_shift(HorizontalShift *s, Game *g, bool down, bool to_left, float dt) {
     if (!down) { s->held = false; s->timer = 0.0f; s->next = DAS; return; }
     if (!s->held) {
@@ -60,7 +64,12 @@ static void update_horizontal_shift(HorizontalShift *s, Game *g, bool down, bool
 
 static void handle_input(Game *g, float dt) {
     if (g->game_over) {
-        if (IsKeyPressed(KEY_R)) game_init(g, (unsigned int)time(NULL));
+        if (IsKeyPressed(KEY_R)) {
+            game_init(g, (unsigned int)time(NULL));
+            seen_serial = g->lock_serial;
+            flash = 0.0f;
+            render3d_reset_fx();
+        }
         return;
     }
     if (IsKeyPressed(KEY_P)) g->paused = !g->paused;
@@ -72,7 +81,10 @@ static void handle_input(Game *g, float dt) {
     if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W) || IsKeyPressed(KEY_X)) game_rotate_cw(g);
     if (IsKeyPressed(KEY_Z)) game_rotate_ccw(g);
     if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) game_soft_drop(g);
-    if (IsKeyPressed(KEY_SPACE)) game_hard_drop(g);
+    if (IsKeyPressed(KEY_SPACE)) {
+        game_hard_drop(g);
+        render3d_shake(0.12f);
+    }
 }
 
 // ----- 2D HUD -----
@@ -128,6 +140,7 @@ int main(void) {
     Camera3D camera = render3d_make_camera();
     Game game;
     game_init(&game, (unsigned int)time(NULL));
+    seen_serial = game.lock_serial;
 
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
@@ -136,12 +149,33 @@ int main(void) {
         handle_input(&game, dt);
         game_update(&game, dt);
 
+        // Consume lock/clear events and drive the effects.
+        if (game.lock_serial != seen_serial) {
+            seen_serial = game.lock_serial;
+            render3d_shake(0.10f);
+            if (game.last_cleared > 0) {
+                Color c = tetromino_color(game.last_lock_type);
+                for (int i = 0; i < game.last_cleared && i < 4; i++)
+                    render3d_emit_line_burst(game.last_clear_rows[i], c);
+                render3d_shake(0.30f + 0.20f * (float)game.last_cleared);
+                flash = 0.25f + 0.10f * (float)game.last_cleared;
+                if (flash > 0.55f) flash = 0.55f;
+            }
+        }
+        if (flash > 0.0f) {
+            flash -= dt * 1.6f;
+            if (flash < 0.0f) flash = 0.0f;
+        }
+        if (!game.paused) render3d_update_particles(dt);
+        camera = render3d_camera(dt);
+
         // Draw the scene (background + 3D playfield) into the render texture.
         BeginTextureMode(target);
             ClearBackground((Color){ 6, 7, 14, 255 });
             render3d_draw_background(SCREEN_W, SCREEN_H, time);
             BeginMode3D(camera);
                 render3d_draw_playfield(&game);
+                render3d_draw_particles();
             EndMode3D();
         EndTextureMode();
 
@@ -153,6 +187,8 @@ int main(void) {
                     (Rectangle){ 0, 0, (float)target.texture.width, -(float)target.texture.height },
                     (Vector2){ 0, 0 }, WHITE);
             EndShaderMode();
+            if (flash > 0.0f)
+                DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(WHITE, flash * 0.6f));
             draw_hud(&game);
             draw_overlays(&game);
         EndDrawing();

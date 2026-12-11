@@ -1,5 +1,6 @@
 #include "render3d.h"
 #include <math.h>
+#include <string.h>
 
 // ----- piece colors -------------------------------------------------------
 static const Color PIECE_COLORS[TETROMINO_COUNT] = {
@@ -189,4 +190,104 @@ Camera3D render3d_make_camera(void) {
     cam.fovy = 45.0f;
     cam.projection = CAMERA_PERSPECTIVE;
     return cam;
+}
+
+// ----- effects: particle bursts + camera shake ----------------------------
+#define MAX_PARTICLES 320
+
+typedef struct {
+    Vector3 pos;
+    Vector3 vel;
+    Color color;
+    float size;
+    float life;
+    float max_life;
+    bool active;
+} Particle;
+
+static Particle particles[MAX_PARTICLES];
+static int particle_cursor = 0;
+static float shake_energy = 0.0f;
+
+static Particle *spawn_particle(void) {
+    for (int i = 0; i < MAX_PARTICLES; i++) {
+        int idx = (particle_cursor + i) % MAX_PARTICLES;
+        if (!particles[idx].active) {
+            particle_cursor = (idx + 1) % MAX_PARTICLES;
+            return &particles[idx];
+        }
+    }
+    Particle *p = &particles[particle_cursor];
+    particle_cursor = (particle_cursor + 1) % MAX_PARTICLES;
+    return p;
+}
+
+void render3d_emit_line_burst(int row, Color color) {
+    if (row < 0 || row >= BOARD_HEIGHT) return;
+    for (int i = 0; i < 26; i++) {
+        Particle *p = spawn_particle();
+        p->active = true;
+        p->pos = cell_center(GetRandomValue(0, BOARD_WIDTH - 1), row);
+        p->vel = (Vector3){
+            (float)GetRandomValue(-30, 30) / 10.0f,
+            (float)GetRandomValue(10, 70) / 10.0f,
+            (float)GetRandomValue(-5, 25) / 10.0f
+        };
+        float mix = (float)GetRandomValue(0, 100) / 100.0f;
+        p->color = lerp_color(color, WHITE, mix * 0.7f);
+        p->max_life = p->life = 0.45f + (float)GetRandomValue(0, 50) / 100.0f;
+        p->size = 0.09f + (float)GetRandomValue(0, 12) / 100.0f;
+    }
+}
+
+void render3d_update_particles(float dt) {
+    for (int i = 0; i < MAX_PARTICLES; i++) {
+        Particle *p = &particles[i];
+        if (!p->active) continue;
+        p->life -= dt;
+        if (p->life <= 0.0f) { p->active = false; continue; }
+        p->vel.y -= 3.4f * dt;               // gentle gravity
+        p->pos.x += p->vel.x * dt;
+        p->pos.y += p->vel.y * dt;
+        p->pos.z += p->vel.z * dt;
+    }
+}
+
+void render3d_draw_particles(void) {
+    for (int i = 0; i < MAX_PARTICLES; i++) {
+        Particle *p = &particles[i];
+        if (!p->active) continue;
+        float f = p->life / p->max_life;     // 1 -> 0
+        Color c = {
+            (unsigned char)(p->color.r * f),
+            (unsigned char)(p->color.g * f),
+            (unsigned char)(p->color.b * f),
+            255
+        };
+        float s = p->size * (0.4f + 0.6f * f);
+        DrawCube(p->pos, s, s, s, c);
+    }
+}
+
+void render3d_shake(float amount) {
+    shake_energy += amount;
+    if (shake_energy > 1.2f) shake_energy = 1.2f;
+}
+
+Camera3D render3d_camera(float dt) {
+    Camera3D cam = render3d_make_camera();
+    if (shake_energy > 0.0f) {
+        shake_energy -= dt * 2.2f;
+        if (shake_energy < 0.0f) shake_energy = 0.0f;
+        float s = shake_energy * 0.35f;
+        cam.position.x += (float)GetRandomValue(-100, 100) / 100.0f * s;
+        cam.position.y += (float)GetRandomValue(-100, 100) / 100.0f * s;
+    }
+    return cam;
+}
+
+void render3d_reset_fx(void) {
+    memset(particles, 0, sizeof(particles));
+    particle_cursor = 0;
+    shake_energy = 0.0f;
 }

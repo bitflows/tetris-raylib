@@ -21,4 +21,12 @@ void render3d_init_background(int screenW, int screenH);
 void render3d_draw_background(int screenW, int screenH, float time);
 void render3d_unload_background(void);
 
+// Effects: particle bursts and camera shake (presentation only).
+void render3d_shake(float amount);                   // add shake energy (decays over time)
+Camera3D render3d_camera(float dt);                  // camera with the current shake offset
+void render3d_emit_line_burst(int row, Color color); // particles across a cleared row
+void render3d_update_particles(float dt);
+void render3d_draw_particles(void);                  // call inside BeginMode3D/EndMode3D
+void render3d_reset_fx(void);
+
 #endif // TETRIS_RENDER3D_H

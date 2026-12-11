@@ -34,6 +34,7 @@ int game_clear_lines(Game *g) {
             if (!g->cells[y][x]) { full = false; break; }
         }
         if (full) {
+            if (cleared < 4) g->last_clear_rows[cleared] = y;
             cleared++;
             // Shift every row above down by one.
             for (int yy = y; yy > 0; yy--)
@@ -42,6 +43,7 @@ int game_clear_lines(Game *g) {
             y++; // re-check the row that just shifted into this position
         }
     }
+    g->last_cleared = cleared;
     return cleared;
 }
 
@@ -70,6 +72,7 @@ static void spawn_next(Game *g) {
 }
 
 static void lock_piece(Game *g) {
+    g->last_lock_type = g->current;
     int box = tetromino_box_size(g->current);
     const int *m = tetromino_matrix(g->current, g->cur_rot);
     for (int i = 0; i < box; i++) {
@@ -83,6 +86,7 @@ static void lock_piece(Game *g) {
         }
     }
     int cleared = game_clear_lines(g);
+    g->lock_serial++;
     apply_score(g, cleared);
     spawn_next(g);
 }
@@ -103,6 +107,10 @@ void game_init(Game *g, unsigned int seed) {
     g->drop_timer = 0.0f;
     g->game_over = false;
     g->paused = false;
+    g->lock_serial = 0;
+    g->last_cleared = 0;
+    memset(g->last_clear_rows, 0, sizeof(g->last_clear_rows));
+    g->last_lock_type = TETROMINO_I;
 }
 
 void game_update(Game *g, float dt) {

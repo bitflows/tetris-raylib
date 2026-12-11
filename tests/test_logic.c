@@ -94,6 +94,28 @@ static void test_blocked_spawn_is_invalid(void) {
     CHECK(!game_is_valid_position(&g, t, 0, sx, 0));
 }
 
+static void test_clear_records_event(void) {
+    Game g;
+    game_init(&g, 1u);
+    CHECK(g.lock_serial == 0);
+    for (int x = 0; x < BOARD_WIDTH; x++) g.cells[BOARD_HEIGHT - 1][x] = 1;
+    int cleared = game_clear_lines(&g);
+    CHECK(cleared == 1);
+    CHECK(g.last_cleared == 1);
+    CHECK(g.last_clear_rows[0] == BOARD_HEIGHT - 1);
+}
+
+static void test_lock_increments_serial(void) {
+    Game g;
+    game_init(&g, 1u);
+    game_hard_drop(&g);
+    CHECK(g.lock_serial == 1);
+    CHECK(g.last_cleared == 0);
+    game_hard_drop(&g);
+    CHECK(g.lock_serial == 2);
+    CHECK(g.last_lock_type >= TETROMINO_I && g.last_lock_type < TETROMINO_COUNT);
+}
+
 int main(void) {
     printf("Running game-logic tests...\n");
     test_piece_shapes();
@@ -102,6 +124,8 @@ int main(void) {
     test_line_clear_shifts_rows_down();
     test_hard_drop_locks_and_scores();
     test_blocked_spawn_is_invalid();
+    test_clear_records_event();
+    test_lock_increments_serial();
     printf("tests run: %d, failed: %d\n", g_run, g_failed);
     return g_failed ? 1 : 0;
 }

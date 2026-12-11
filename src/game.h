@@ -25,6 +25,12 @@ typedef struct {
     float drop_interval;     // seconds per gravity step
     float drop_timer;        // accumulator toward the next gravity step
 
+    // Lock/clear events for presentation effects (read-only for the renderer).
+    int lock_serial;              // incremented on every piece lock
+    int last_cleared;             // lines cleared by the most recent lock
+    int last_clear_rows[4];       // rows cleared by the most recent lock
+    TetrominoType last_lock_type; // type of the most recently locked piece
+
     bool game_over;
     bool paused;
 } Game;
