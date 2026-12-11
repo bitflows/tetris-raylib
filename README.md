@@ -7,6 +7,7 @@ The gameplay is a classic 10×20 grid; the "3D" is in the presentation — a per
 ## Features
 
 - Classic 10×20 Tetris with the seven tetrominoes
+- Title screen and pause/game-over states
 - Rotation with simple wall kicks
 - **7-bag randomizer** (fair piece distribution)
 - Gravity that speeds up as levels rise, soft/hard drop, lock & line-clear with row shifting

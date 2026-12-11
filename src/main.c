@@ -5,6 +5,7 @@
 #include "tetromino.h"
 #include <stdio.h>
 #include <time.h>
+#include <math.h>
 
 #define SCREEN_W 1280
 #define SCREEN_H 720
@@ -50,6 +51,10 @@ static int seen_serial = 0;   // last-consumed game.lock_serial
 static float flash = 0.0f;    // line-clear screen flash timer (seconds)
 static bool was_over = false; // previous game_over state (for the death event)
 
+// ----- game states -----
+typedef enum { STATE_MENU, STATE_PLAY } GameState;
+static GameState state = STATE_MENU;
+
 static void update_horizontal_shift(HorizontalShift *s, Game *g, bool down, bool to_left, float dt) {
     if (!down) { s->held = false; s->timer = 0.0f; s->next = DAS; return; }
     if (!s->held) {
@@ -65,15 +70,23 @@ static void update_horizontal_shift(HorizontalShift *s, Game *g, bool down, bool
     }
 }
 
+static void start_game(Game *g) {
+    game_init(g, (unsigned int)time(NULL));
+    seen_serial = g->lock_serial;
+    flash = 0.0f;
+    was_over = false;
+    render3d_reset_fx();
+    state = STATE_PLAY;
+    audio_music_resume();
+}
+
 static void handle_input(Game *g, float dt) {
+    if (state == STATE_MENU) {
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) start_game(g);
+        return;
+    }
     if (g->game_over) {
-        if (IsKeyPressed(KEY_R)) {
-            game_init(g, (unsigned int)time(NULL));
-            seen_serial = g->lock_serial;
-            flash = 0.0f;
-            render3d_reset_fx();
-            audio_music_resume();
-        }
+        if (IsKeyPressed(KEY_R)) start_game(g);
         return;
     }
     if (IsKeyPressed(KEY_P)) {
@@ -145,6 +158,20 @@ static void draw_hud(const Game *g) {
              24, SCREEN_H - 28, 15, GRAY);
 }
 
+// Title screen. Drawn into the scene (before bloom) so the title glows.
+static void draw_menu(float time) {
+    DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(BLACK, 0.45f));
+    const char *title = "TETRIS 3D";
+    DrawText(title, SCREEN_W / 2 - MeasureText(title, 72) / 2, 170, 72, RAYWHITE);
+    float pulse = 0.55f + 0.45f * sinf(time * 2.5f);
+    const char *prompt = "PRESS ENTER TO START";
+    DrawText(prompt, SCREEN_W / 2 - MeasureText(prompt, 26) / 2, 320, 26, Fade(RAYWHITE, pulse));
+    const char *line1 = "Arrows/A-D move   Up/W/X rotate   Z ccw   Space hard drop";
+    const char *line2 = "Down/S soft drop   C hold   P pause   M music   Esc quit";
+    DrawText(line1, SCREEN_W / 2 - MeasureText(line1, 18) / 2, 430, 18, GRAY);
+    DrawText(line2, SCREEN_W / 2 - MeasureText(line2, 18) / 2, 458, 18, GRAY);
+}
+
 static void draw_overlays(const Game *g) {
     if (g->paused && !g->game_over) {
         DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(BLACK, 0.5f));
@@ -183,7 +210,7 @@ int main(void) {
         audio_update();
 
         handle_input(&game, dt);
-        game_update(&game, dt);
+        if (state == STATE_PLAY) game_update(&game, dt);
 
         // Consume lock/clear events and drive the effects.
         if (game.lock_serial != seen_serial) {
@@ -221,6 +248,7 @@ int main(void) {
                 render3d_draw_playfield(&game);
                 render3d_draw_particles();
             EndMode3D();
+            if (state == STATE_MENU) draw_menu(time);
         EndTextureMode();
 
         BeginDrawing();
@@ -231,10 +259,12 @@ int main(void) {
                     (Rectangle){ 0, 0, (float)target.texture.width, -(float)target.texture.height },
                     (Vector2){ 0, 0 }, WHITE);
             EndShaderMode();
-            if (flash > 0.0f)
-                DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(WHITE, flash * 0.6f));
-            draw_hud(&game);
-            draw_overlays(&game);
+            if (state == STATE_PLAY) {
+                if (flash > 0.0f)
+                    DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(WHITE, flash * 0.6f));
+                draw_hud(&game);
+                draw_overlays(&game);
+            }
         EndDrawing();
     }
 
