@@ -51,8 +51,10 @@ static void scores_save(void) {
 
 void scores_load(void) {
     memset(table, 0, sizeof(table));
+    const char *path = scores_path();
+    if (!FileExists(path)) return;   // first run: no warning spam
     int size = 0;
-    unsigned char *data = LoadFileData(scores_path(), &size);
+    unsigned char *data = LoadFileData(path, &size);
     if (!data) return;
     char buf[256];
     if (size > (int)sizeof(buf) - 1) size = (int)sizeof(buf) - 1;
