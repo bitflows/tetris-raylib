@@ -319,6 +319,91 @@ static void test_drop_distance_rests_on_floor(void) {
     CHECK(game_is_valid_position(&g, g.current, g.cur_rot, g.cur_x, g.cur_y + 1) == false);
 }
 
+static int count_filled(const Game *g) {
+    int n = 0;
+    for (int y = 0; y < BOARD_HEIGHT; y++)
+        for (int x = 0; x < BOARD_WIDTH; x++)
+            if (g->cells[y][x]) n++;
+    return n;
+}
+
+// Drive the game with pseudo-random inputs for many pieces under a fixed seed
+// and assert the board/score invariants hold after every lock. Catches
+// bookkeeping regressions (clear rows, filled-count, score monotonicity).
+static void test_fuzz_invariants(void) {
+    Game g;
+    game_init(&g, 2024u);
+    unsigned int rng = 13579u;          // LCG state (reproducible)
+    int violations = 0;
+    int locks = 0, games = 0;
+    int prev_score = g.score, prev_lines = g.lines;
+    int prev_serial = g.lock_serial;
+    int locked_cells = 0, cleared_cells = 0;
+
+    for (int step = 0; step < 60000 && games < 400; step++) {
+        if (g.game_over) {
+            // Top out: start a fresh game and keep fuzzing (accumulates pieces).
+            games++;
+            rng = rng * 1664525u + 1013904223u;
+            game_init(&g, rng);
+            prev_score = g.score; prev_lines = g.lines; prev_serial = g.lock_serial;
+            locked_cells = 0; cleared_cells = 0;
+            continue;
+        }
+        rng = rng * 1664525u + 1013904223u;
+        unsigned int r = (rng >> 16) & 0xFF;
+        switch (r & 7) {
+            case 0: case 1: game_move_left(&g); break;
+            case 2: case 3: game_move_right(&g); break;
+            case 4: game_rotate_cw(&g); break;
+            case 5: game_rotate_ccw(&g); break;
+            case 6: game_soft_drop(&g); break;
+            default:       game_hard_drop(&g); break;
+        }
+        if ((r >> 3) & 1) game_update(&g, 0.03f);
+        if ((r >> 4) & 1) game_hold(&g);
+
+        // Cell values stay in range [0, TETROMINO_COUNT].
+        for (int y = 0; y < BOARD_HEIGHT; y++)
+            for (int x = 0; x < BOARD_WIDTH; x++) {
+                int v = g.cells[y][x];
+                if (v < 0 || v > TETROMINO_COUNT) violations++;
+            }
+        // Score and lines never decrease.
+        if (g.score < prev_score) violations++;
+        if (g.lines < prev_lines) violations++;
+        prev_score = g.score;
+        prev_lines = g.lines;
+
+        // On each lock, check clear-row bookkeeping and filled-count consistency.
+        if (g.lock_serial != prev_serial) {
+            prev_serial = g.lock_serial;
+            locks++;
+            cleared_cells += g.last_cleared * BOARD_WIDTH;
+            if (g.last_cleared > 0) {
+                for (int i = 0; i < g.last_cleared && i < 4; i++) {
+                    int row = g.last_clear_rows[i];
+                    if (row < 0 || row >= BOARD_HEIGHT) violations++;
+                    for (int j = i + 1; j < g.last_cleared && j < 4; j++)
+                        if (g.last_clear_rows[j] == row) violations++;  // distinct
+                }
+            }
+            if (!g.game_over) {
+                // A non-top-out lock adds exactly 4 on-board cells.
+                locked_cells += 4;
+                if (count_filled(&g) != locked_cells - cleared_cells) violations++;
+            } else {
+                // Topped out / blocked spawn: the piece may have lost cells above
+                // the board, so reconcile instead of asserting an exact count.
+                locked_cells = count_filled(&g) + cleared_cells;
+            }
+        }
+    }
+    CHECK(locks > 1000);       // the fuzz run played thousands of pieces
+    CHECK(violations == 0);
+    printf("  fuzz: %d locks over %d games, %d violations\n", locks, games + 1, violations);
+}
+
 int main(void) {
     printf("Running game-logic tests...\n");
     test_piece_shapes();
@@ -343,6 +428,7 @@ int main(void) {
     test_game_over_transition();
     test_tetromino_cells_match_matrix();
     test_drop_distance_rests_on_floor();
+    test_fuzz_invariants();
     printf("tests run: %d, failed: %d\n", g_run, g_failed);
     return g_failed ? 1 : 0;
 }
