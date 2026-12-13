@@ -3,14 +3,16 @@
 #include <string.h>
 
 // ----- piece colors -------------------------------------------------------
+// Nested-brace initializers (not compound literals) so the array is a constant
+// initializer, which -Wpedantic requires for static storage.
 static const Color PIECE_COLORS[TETROMINO_COUNT] = {
-    [TETROMINO_I] = (Color){   0, 240, 240, 255 },  // cyan
-    [TETROMINO_O] = (Color){ 240, 240,   0, 255 },  // yellow
-    [TETROMINO_T] = (Color){ 160,   0, 240, 255 },  // purple
-    [TETROMINO_S] = (Color){   0, 240,   0, 255 },  // green
-    [TETROMINO_Z] = (Color){ 240,   0,   0, 255 },  // red
-    [TETROMINO_J] = (Color){  40,  90, 255, 255 },  // blue
-    [TETROMINO_L] = (Color){ 255, 150,   0, 255 },  // orange
+    [TETROMINO_I] = {   0, 240, 240, 255 },  // cyan
+    [TETROMINO_O] = { 240, 240,   0, 255 },  // yellow
+    [TETROMINO_T] = { 160,   0, 240, 255 },  // purple
+    [TETROMINO_S] = {   0, 240,   0, 255 },  // green
+    [TETROMINO_Z] = { 240,   0,   0, 255 },  // red
+    [TETROMINO_J] = {  40,  90, 255, 255 },  // blue
+    [TETROMINO_L] = { 255, 150,   0, 255 },  // orange
 };
 
 Color tetromino_color(TetrominoType type) {
@@ -146,7 +148,7 @@ static void draw_locked(const Game *g) {
         }
 }
 
-static void draw_piece_solid(const Game *g, TetrominoType type, int rot, int x, int y, Color color) {
+static void draw_piece_solid(TetrominoType type, int rot, int x, int y, Color color) {
     int box = tetromino_box_size(type);
     const int *m = tetromino_matrix(type, rot);
     for (int i = 0; i < box; i++)
@@ -179,7 +181,7 @@ void render3d_draw_playfield(const Game *g) {
     draw_tray();
     draw_locked(g);
     draw_ghost(g);
-    draw_piece_solid(g, g->current, g->cur_rot, g->cur_x, g->cur_y, tetromino_color(g->current));
+    draw_piece_solid(g->current, g->cur_rot, g->cur_x, g->cur_y, tetromino_color(g->current));
 }
 
 Camera3D render3d_make_camera(void) {

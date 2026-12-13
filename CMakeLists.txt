@@ -44,6 +44,15 @@ add_executable(test_logic
 )
 target_include_directories(test_logic PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
+# Warnings for our own code (raylib is fetched with its own settings).
+if (MSVC)
+    target_compile_options(tetris PRIVATE /W4)
+    target_compile_options(test_logic PRIVATE /W4)
+else()
+    target_compile_options(tetris PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(test_logic PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
 enable_testing()
 add_test(NAME logic COMMAND test_logic)
 

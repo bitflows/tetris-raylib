@@ -6,9 +6,21 @@
 
 static int table[SCORE_SLOTS] = { 0 };
 
+// Append src to dst (which holds dstsz bytes), truncating if needed; dst is
+// always NUL-terminated. Using memcpy instead of "%s" formatting keeps
+// -Wformat-truncation quiet about unbounded getenv() results.
+static void append_str(char *dst, size_t dstsz, size_t *len, const char *src) {
+    size_t room = dstsz - *len - 1;
+    size_t n = strlen(src);
+    if (n > room) n = room;
+    memcpy(dst + *len, src, n);
+    *len += n;
+    dst[*len] = '\0';
+}
+
 // Config file path, created per platform. Forward slashes work on Windows too.
 static const char *scores_path(void) {
-    static char path[512];
+    static char path[1024];
     static char cfg[512];
     const char *base = NULL;
 #if defined(_WIN32)
@@ -18,19 +30,29 @@ static const char *scores_path(void) {
     if (!base || !*base) {
         const char *home = getenv("HOME");
         if (home && *home) {
-            snprintf(cfg, sizeof(cfg), "%s/.config", home);
+            size_t len = 0;
+            cfg[0] = '\0';
+            append_str(cfg, sizeof(cfg), &len, home);
+            append_str(cfg, sizeof(cfg), &len, "/.config");
             base = cfg;
         }
     }
 #endif
     if (!base || !*base) base = ".";
-    snprintf(path, sizeof(path), "%s/tetris3d/scores.txt", base);
+    size_t len = 0;
+    path[0] = '\0';
+    append_str(path, sizeof(path), &len, base);
+    append_str(path, sizeof(path), &len, "/tetris3d/scores.txt");
     return path;
 }
 
 static void ensure_dir(void) {
-    char p[512];
-    snprintf(p, sizeof(p), "%s", scores_path());
+    char p[1024];
+    const char *sp = scores_path();
+    size_t n = strlen(sp);
+    if (n >= sizeof(p)) n = sizeof(p) - 1;
+    memcpy(p, sp, n);
+    p[n] = '\0';
     char *slash = strrchr(p, '/');
     if (slash) {
         *slash = '\0';
