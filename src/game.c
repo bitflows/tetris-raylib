@@ -27,29 +27,48 @@ bool game_is_valid_position(const Game *g, TetrominoType t, int rot, int x, int 
 }
 
 int game_clear_lines(Game *g) {
+    // Pass 1: mark the full rows. Scanning bottom-up means the recorded rows
+    // are bottom-first, and we record their original (pre-shift) indices.
+    bool full[BOARD_HEIGHT];
+    int rows[4];
     int cleared = 0;
     for (int y = BOARD_HEIGHT - 1; y >= 0; y--) {
-        bool full = true;
+        full[y] = true;
         for (int x = 0; x < BOARD_WIDTH; x++) {
-            if (!g->cells[y][x]) { full = false; break; }
+            if (!g->cells[y][x]) { full[y] = false; break; }
         }
-        if (full) {
-            if (cleared < 4) g->last_clear_rows[cleared] = y;
+        if (full[y]) {
+            if (cleared < 4) rows[cleared] = y;
             cleared++;
-            // Shift every row above down by one.
-            for (int yy = y; yy > 0; yy--)
-                memcpy(g->cells[yy], g->cells[yy - 1], sizeof(g->cells[yy]));
-            memset(g->cells[0], 0, sizeof(g->cells[0]));
-            y++; // re-check the row that just shifted into this position
         }
     }
+    // Pass 2: compact once. Surviving rows fall down (order preserved) and the
+    // vacated rows at the top are cleared. This also avoids the old O(rows^2)
+    // memcpys and records each cleared row exactly once, in original coords.
+    int write = BOARD_HEIGHT - 1;
+    for (int y = BOARD_HEIGHT - 1; y >= 0; y--) {
+        if (!full[y]) {
+            if (write != y)
+                memcpy(g->cells[write], g->cells[y], sizeof(g->cells[y]));
+            write--;
+        }
+    }
+    while (write >= 0) {
+        memset(g->cells[write], 0, sizeof(g->cells[write]));
+        write--;
+    }
+    for (int i = 0; i < 4; i++)
+        g->last_clear_rows[i] = (i < cleared) ? rows[i] : 0;
     g->last_cleared = cleared;
     return cleared;
 }
 
 static void apply_score(Game *g, int cleared) {
     static const int line_scores[5] = { 0, 100, 300, 500, 800 };
-    g->score += line_scores[cleared] * g->level;
+    int idx = cleared;
+    if (idx < 0) idx = 0;
+    if (idx > 4) idx = 4;   // game_clear_lines is public and can clear more than 4
+    g->score += line_scores[idx] * g->level;
     g->lines += cleared;
     int new_level = g->lines / 10 + 1;
     if (new_level != g->level) {

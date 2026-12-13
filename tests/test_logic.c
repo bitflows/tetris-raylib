@@ -145,6 +145,53 @@ static void test_hold_piece(void) {
     CHECK(g.hold_piece != (int)first);    // now holds the previously current piece
 }
 
+static void test_multi_line_clear_records_original_rows(void) {
+    Game g;
+    game_init(&g, 1u);
+    // Fill the bottom three rows -> a triple clear.
+    for (int y = BOARD_HEIGHT - 3; y < BOARD_HEIGHT; y++)
+        for (int x = 0; x < BOARD_WIDTH; x++)
+            g.cells[y][x] = 1;
+    int cleared = game_clear_lines(&g);
+    CHECK(cleared == 3);
+    CHECK(g.last_cleared == 3);
+    // Rows must be recorded bottom-first, in their original positions.
+    CHECK(g.last_clear_rows[0] == BOARD_HEIGHT - 1);
+    CHECK(g.last_clear_rows[1] == BOARD_HEIGHT - 2);
+    CHECK(g.last_clear_rows[2] == BOARD_HEIGHT - 3);
+    bool empty = true;
+    for (int y = 0; y < BOARD_HEIGHT; y++)
+        for (int x = 0; x < BOARD_WIDTH; x++)
+            if (g.cells[y][x]) empty = false;
+    CHECK(empty);
+}
+
+static void test_tetris_clears_four_rows(void) {
+    Game g;
+    game_init(&g, 1u);
+    for (int y = BOARD_HEIGHT - 4; y < BOARD_HEIGHT; y++)
+        for (int x = 0; x < BOARD_WIDTH; x++)
+            g.cells[y][x] = 2;
+    int cleared = game_clear_lines(&g);
+    CHECK(cleared == 4);
+    CHECK(g.last_clear_rows[0] == BOARD_HEIGHT - 1);
+    CHECK(g.last_clear_rows[1] == BOARD_HEIGHT - 2);
+    CHECK(g.last_clear_rows[2] == BOARD_HEIGHT - 3);
+    CHECK(g.last_clear_rows[3] == BOARD_HEIGHT - 4);
+}
+
+static void test_apply_score_clamps_large_clears(void) {
+    Game g;
+    game_init(&g, 1u);
+    for (int y = 0; y < BOARD_HEIGHT; y++)
+        for (int x = 0; x < BOARD_WIDTH; x++)
+            g.cells[y][x] = 1;
+    g.score = 0;
+    int level0 = g.level;
+    game_hard_drop(&g);                 // locks into a full board -> 20-row clear
+    CHECK(g.score == 800 * level0);     // clamped to the 4-line score, no OOB read
+}
+
 int main(void) {
     printf("Running game-logic tests...\n");
     test_piece_shapes();
@@ -157,6 +204,9 @@ int main(void) {
     test_lock_increments_serial();
     test_move_and_rotate_status();
     test_hold_piece();
+    test_multi_line_clear_records_original_rows();
+    test_tetris_clears_four_rows();
+    test_apply_score_clamps_large_clears();
     printf("tests run: %d, failed: %d\n", g_run, g_failed);
     return g_failed ? 1 : 0;
 }
