@@ -9,6 +9,7 @@
 static bool ready = false;
 static bool music_on = true;
 static bool music_playing = false;
+static bool music_ok = false;   // whether a valid music stream was loaded
 
 static Sound snd_move, snd_rotate, snd_lock, snd_drop, snd_clear, snd_over;
 static Music music = { 0 };
@@ -276,7 +277,11 @@ void audio_init(void) {
     music = synth_music();
     music_on = true;
     music_playing = false;
-    if (music.frameCount > 0) {   // synthesis/allocation may have failed
+    // Gate every music-stream call on a successfully loaded stream: raylib's
+    // music functions take stream.buffer, and while 5.5 NULL-checks it internally,
+    // keeping an explicit flag makes the degraded path cheap and version-proof.
+    music_ok = (music.frameCount > 0);
+    if (music_ok) {
         SetMusicVolume(music, 0.55f);
         PlayMusicStream(music);
         music_playing = true;
@@ -295,7 +300,7 @@ void audio_shutdown(void) {
     UnloadSound(snd_drop);
     UnloadSound(snd_clear);
     UnloadSound(snd_over);
-    UnloadMusicStream(music);
+    if (music_ok) UnloadMusicStream(music);
     free(music_wav);
     music_wav = NULL;
     music_wav_size = 0;
@@ -322,6 +327,7 @@ void audio_game_over(void) { if (ready) PlaySound(snd_over); }
 void audio_toggle_music(void) {
     if (!ready) return;
     music_on = !music_on;
+    if (!music_ok) return;        // no valid stream: just remember the preference
     if (music_on) {
         ResumeMusicStream(music);
         music_playing = true;
@@ -338,7 +344,7 @@ void audio_music_stop(void) {
 }
 
 void audio_music_resume(void) {
-    if (!ready || !music_on || music_playing) return;
+    if (!ready || !music_on || music_playing || !music_ok) return;
     ResumeMusicStream(music);
     music_playing = true;
 }
