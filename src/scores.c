@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 
 static int table[SCORE_SLOTS] = { 0 };
 
@@ -90,7 +91,10 @@ void scores_load(void) {
         char *end = NULL;
         long v = strtol(p, &end, 10);
         if (end == p) break;             // no more numbers in the file
-        if (v > 0) table[slot++] = (int)v;
+        if (v > 0) {
+            if (v > INT_MAX) v = INT_MAX;   // clamp before narrowing to int
+            table[slot++] = (int)v;
+        }
         p = end;
     }
     // Sort descending so scores_best()/scores_record() stay correct even if
