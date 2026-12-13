@@ -238,7 +238,18 @@ static void test_gravity_timing(void) {
     CHECK(g.cur_y == 0);               // not yet time to fall
     game_update(&g, interval * 0.6f);  // cumulative 1.1 * interval -> falls once
     CHECK(g.cur_y == 1);
-    CHECK(g.drop_timer == 0.0f);       // timer reset after the fall
+    CHECK(g.drop_timer > 0.0f && g.drop_timer < interval);  // remainder kept, < one interval
+}
+
+static void test_gravity_large_dt_steps_multiple_rows(void) {
+    Game g;
+    game_init(&g, 1u);
+    float interval = g.drop_interval;
+    // A large dt steps the piece down floor(3.5) = 3 rows (not just one), and
+    // the leftover timer stays below one interval.
+    game_update(&g, interval * 3.5f);
+    CHECK(g.cur_y == 3);
+    CHECK(g.drop_timer >= 0.0f && g.drop_timer < interval);
 }
 
 static void test_soft_drop_scores_and_locks(void) {
@@ -292,6 +303,7 @@ int main(void) {
     test_rotation_floor_kick();
     test_rotation_wall_kick();
     test_gravity_timing();
+    test_gravity_large_dt_steps_multiple_rows();
     test_soft_drop_scores_and_locks();
     test_game_over_transition();
     printf("tests run: %d, failed: %d\n", g_run, g_failed);

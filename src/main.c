@@ -253,6 +253,7 @@ int main(void) {
 
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
+        if (dt > 0.1f) dt = 0.1f;   // clamp after alt-tab / lag spikes
         float time = GetTime();
         audio_update();
 

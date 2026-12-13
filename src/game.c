@@ -147,12 +147,15 @@ void game_init(Game *g, unsigned int seed) {
 void game_update(Game *g, float dt) {
     if (g->game_over || g->paused) return;
     g->drop_timer += dt;
-    if (g->drop_timer >= g->drop_interval) {
-        g->drop_timer = 0.0f;
+    // Step gravity in whole intervals so a large dt (lag spike) advances the
+    // piece the correct number of rows instead of discarding the surplus.
+    while (g->drop_timer >= g->drop_interval) {
+        g->drop_timer -= g->drop_interval;
         if (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, g->cur_y + 1)) {
             g->cur_y += 1;
         } else {
             lock_piece(g);
+            break;   // spawn resets drop_timer to 0; stop stepping this frame
         }
     }
 }
