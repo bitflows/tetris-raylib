@@ -54,6 +54,9 @@ bool game_hold(Game *g);          // hold or swap the current piece (once per pi
 // top of the board (y < 0) are allowed (pieces enter from above).
 bool game_is_valid_position(const Game *g, TetrominoType t, int rot, int x, int y);
 
+// Number of rows the current piece can fall before colliding (floor/stack/wall).
+int game_drop_distance(const Game *g);
+
 // Clears any fully-filled rows and shifts the rows above down. Returns count.
 int game_clear_lines(Game *g);
 

@@ -284,6 +284,41 @@ static void test_game_over_transition(void) {
     CHECK(g.game_over == true);
 }
 
+static void test_tetromino_cells_match_matrix(void) {
+    for (int t = 0; t < TETROMINO_COUNT; t++) {
+        TetrominoType type = (TetrominoType)t;
+        int box = tetromino_box_size(type);
+        for (int r = 0; r < ROTATION_COUNT; r++) {
+            const int *m = tetromino_matrix(type, r);
+            int mcount = 0;
+            for (int i = 0; i < box; i++)
+                for (int j = 0; j < box; j++)
+                    if (m[i * box + j]) mcount++;
+            int ccount = 0;
+            const int *cells = tetromino_cells(type, r, &ccount);
+            CHECK(ccount == 4);
+            CHECK(ccount == mcount);
+            for (int k = 0; k < ccount; k++) {
+                int i = cells[k * 2], j = cells[k * 2 + 1];
+                CHECK(i >= 0 && i < box && j >= 0 && j < box);
+                CHECK(m[i * box + j] == 1);   // each offset is a filled matrix cell
+            }
+        }
+    }
+}
+
+static void test_drop_distance_rests_on_floor(void) {
+    Game g;
+    game_init(&g, 1u);
+    int y0 = g.cur_y;
+    int dist = game_drop_distance(&g);
+    CHECK(dist >= 0 && dist < BOARD_HEIGHT);
+    g.cur_y = y0 + dist;
+    // After dropping, the position is valid and one more row down is blocked.
+    CHECK(game_is_valid_position(&g, g.current, g.cur_rot, g.cur_x, g.cur_y) == true);
+    CHECK(game_is_valid_position(&g, g.current, g.cur_rot, g.cur_x, g.cur_y + 1) == false);
+}
+
 int main(void) {
     printf("Running game-logic tests...\n");
     test_piece_shapes();
@@ -306,6 +341,8 @@ int main(void) {
     test_gravity_large_dt_steps_multiple_rows();
     test_soft_drop_scores_and_locks();
     test_game_over_transition();
+    test_tetromino_cells_match_matrix();
+    test_drop_distance_rests_on_floor();
     printf("tests run: %d, failed: %d\n", g_run, g_failed);
     return g_failed ? 1 : 0;
 }

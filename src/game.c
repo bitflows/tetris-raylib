@@ -10,20 +10,24 @@ static float drop_interval_for_level(int level) {
 }
 
 bool game_is_valid_position(const Game *g, TetrominoType t, int rot, int x, int y) {
-    int box = tetromino_box_size(t);
-    const int *m = tetromino_matrix(t, rot);
-    for (int i = 0; i < box; i++) {
-        for (int j = 0; j < box; j++) {
-            if (m[i * box + j]) {
-                int bx = x + j;
-                int by = y + i;
-                if (bx < 0 || bx >= BOARD_WIDTH) return false;   // side walls
-                if (by >= BOARD_HEIGHT) return false;            // floor
-                if (by >= 0 && g->cells[by][bx]) return false;   // locked cells
-            }
-        }
+    // Scan only the 4 filled cells (precomputed) rather than the whole box.
+    int count = 0;
+    const int *cells = tetromino_cells(t, rot, &count);
+    for (int k = 0; k < count; k++) {
+        int by = y + cells[k * 2];
+        int bx = x + cells[k * 2 + 1];
+        if (bx < 0 || bx >= BOARD_WIDTH) return false;   // side walls
+        if (by >= BOARD_HEIGHT) return false;            // floor
+        if (by >= 0 && g->cells[by][bx]) return false;   // locked cells
     }
     return true;
+}
+
+int game_drop_distance(const Game *g) {
+    int dist = 0;
+    while (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, g->cur_y + dist + 1))
+        dist++;
+    return dist;
 }
 
 int game_clear_lines(Game *g) {
@@ -218,11 +222,8 @@ void game_soft_drop(Game *g) {
 
 void game_hard_drop(Game *g) {
     if (g->game_over || g->paused) return;
-    int dist = 0;
-    while (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, g->cur_y + 1)) {
-        g->cur_y += 1;
-        dist++;
-    }
+    int dist = game_drop_distance(g);
+    g->cur_y += dist;
     g->score += dist * 2;
     lock_piece(g);
 }

@@ -17,6 +17,9 @@ static const int BOX_SIZE[TETROMINO_COUNT] = { 4, 2, 3, 3, 3, 3, 3 };
 
 // Precomputed rotation states, flattened row-major (only box*box entries used).
 static int MATRICES[TETROMINO_COUNT][ROTATION_COUNT][16];
+// Precomputed filled-cell offsets (row, col) per rotation, for fast collisions.
+static int CELLS[TETROMINO_COUNT][ROTATION_COUNT][8];   // 4 cells x (row, col)
+static int CELL_COUNT[TETROMINO_COUNT][ROTATION_COUNT];
 static int g_built = 0;
 
 // Rotate an n x n matrix (flat) 90 degrees clockwise: dst[i][j] = src[n-1-j][i].
@@ -37,6 +40,16 @@ static void tetromino_build(void) {
         for (int r = 0; r < ROTATION_COUNT; r++) {
             for (int k = 0; k < b * b; k++)
                 MATRICES[t][r][k] = cur[k];
+            // Record the filled-cell offsets for fast collision scans.
+            int cnt = 0;
+            for (int i = 0; i < b && cnt < 4; i++)
+                for (int j = 0; j < b && cnt < 4; j++)
+                    if (cur[i * b + j]) {
+                        CELLS[t][r][cnt * 2] = i;
+                        CELLS[t][r][cnt * 2 + 1] = j;
+                        cnt++;
+                    }
+            CELL_COUNT[t][r] = cnt;
             int nxt[16] = { 0 };
             rotate_cw(cur, nxt, b);
             memcpy(cur, nxt, sizeof(cur));
@@ -54,6 +67,13 @@ const int *tetromino_matrix(TetrominoType type, int rotation) {
     tetromino_build();
     int r = ((rotation % ROTATION_COUNT) + ROTATION_COUNT) % ROTATION_COUNT;
     return MATRICES[type][r];
+}
+
+const int *tetromino_cells(TetrominoType type, int rotation, int *count) {
+    tetromino_build();
+    int r = ((rotation % ROTATION_COUNT) + ROTATION_COUNT) % ROTATION_COUNT;
+    *count = CELL_COUNT[type][r];
+    return CELLS[type][r];
 }
 
 // ----- 7-bag randomizer -----

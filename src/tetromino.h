@@ -31,6 +31,11 @@ int tetromino_box_size(TetrominoType type);
 // Only the first box*box entries are meaningful.
 const int *tetromino_matrix(TetrominoType type, int rotation);
 
+// Filled-cell offsets for a piece at a given rotation: a flat list of *count
+// (row, col) pairs — exactly 4 — for fast collision scans (avoids walking the
+// whole box). Offsets are relative to the piece's bounding box.
+const int *tetromino_cells(TetrominoType type, int rotation, int *count);
+
 void tetromino_bag_init(TetrominoBag *bag, unsigned int seed);
 TetrominoType tetromino_bag_next(TetrominoBag *bag);
 

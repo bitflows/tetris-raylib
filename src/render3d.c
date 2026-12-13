@@ -161,9 +161,9 @@ static void draw_piece_solid(TetrominoType type, int rot, int x, int y, Color co
 }
 
 static void draw_ghost(const Game *g) {
-    int gy = g->cur_y;
-    while (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, gy + 1)) gy++;
-    if (gy == g->cur_y) return;
+    int dist = game_drop_distance(g);
+    if (dist == 0) return;
+    int gy = g->cur_y + dist;
 
     int box = tetromino_box_size(g->current);
     const int *m = tetromino_matrix(g->current, g->cur_rot);
