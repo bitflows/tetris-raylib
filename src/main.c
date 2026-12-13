@@ -5,18 +5,20 @@
 #include "scores.h"
 #include "tetromino.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 #include <math.h>
 
 #define SCREEN_W 1280
 #define SCREEN_H 720
 
-// Bloom/glow post-processing fragment shader (GLSL 330). Samples a neighborhood
-// of the scene texture and adds a glow. Uses the default vertex shader, so it is
-// embedded as a string (no external shader files -> self-contained cross-platform).
-// The framebuffer size is baked in from SCREEN_W/H so glow sampling stays correct
-// if the resolution ever changes.
-static Shader load_bloom_shader(void) {
+// Glow post-processing fragment shader (GLSL 330). Runs at quarter resolution:
+// it downsamples the full-res scene and blurs only the bright parts, outputting
+// the glow alone (composited additively over the scene afterwards). ~16x fewer
+// texture fetches than blurring at full res. Uses the default vertex shader and
+// is embedded as a string (no external files -> self-contained cross-platform).
+// The scene size is baked in from SCREEN_W/H so the kernel UV offsets stay right.
+static Shader load_glow_shader(void) {
     static char src[1024];
     snprintf(src, sizeof(src),
         "#version 330\n"
@@ -26,21 +28,19 @@ static Shader load_bloom_shader(void) {
         "uniform vec4 colDiffuse;\n"
         "out vec4 finalColor;\n"
         "const vec2 size = vec2(%d.0, %d.0);\n"
-        "const float samples = 7.0;\n"
         "const float quality = 2.0;\n"
         "const float threshold = 0.30;\n"
         "const float intensity = 1.6;\n"
         "void main() {\n"
         "    vec4 sum = vec4(0.0);\n"
         "    vec2 sizeFactor = vec2(1.0) / size * quality;\n"
-        "    vec4 source = texture(texture0, fragTexCoord);\n"
         "    const int range = 3;\n"
         "    for (int x = -range; x <= range; x++)\n"
         "        for (int y = -range; y <= range; y++)\n"
         "            sum += texture(texture0, fragTexCoord + vec2(x, y) * sizeFactor);\n"
-        "    vec4 blurred = sum / (samples * samples);\n"
+        "    vec4 blurred = sum / 49.0;\n"
         "    vec3 glow = max(blurred.rgb - vec3(threshold), vec3(0.0));\n"
-        "    finalColor = vec4(source.rgb + glow * intensity, source.a) * colDiffuse;\n"
+        "    finalColor = vec4(glow * intensity, 1.0) * colDiffuse;\n"
         "}\n",
         SCREEN_W, SCREEN_H);
     return LoadShaderFromMemory(NULL, src);
@@ -242,9 +242,11 @@ int main(void) {
     audio_init();
     scores_load();
 
-    // Post-processing: render the scene to a texture, then draw it back with bloom.
-    RenderTexture2D target = LoadRenderTexture(SCREEN_W, SCREEN_H);
-    Shader bloom = load_bloom_shader();
+    // Post-processing: render the scene full-res, blur a quarter-res copy of it,
+    // then composite the scene with the glow additively.
+    RenderTexture2D scene = LoadRenderTexture(SCREEN_W, SCREEN_H);
+    RenderTexture2D glow = LoadRenderTexture(SCREEN_W / 4, SCREEN_H / 4);
+    Shader glowShader = load_glow_shader();
 
     Camera3D camera = render3d_make_camera();
     Game game;
@@ -289,8 +291,8 @@ int main(void) {
         if (!game.paused) render3d_update_particles(dt);
         camera = render3d_camera(dt);
 
-        // Draw the scene (background + 3D playfield) into the render texture.
-        BeginTextureMode(target);
+        // Pass 1: render the scene (background + 3D playfield + menu) full-res.
+        BeginTextureMode(scene);
             ClearBackground((Color){ 6, 7, 14, 255 });
             render3d_draw_background(SCREEN_W, SCREEN_H, time);
             BeginMode3D(camera);
@@ -300,14 +302,35 @@ int main(void) {
             if (state == STATE_MENU) draw_menu(time);
         EndTextureMode();
 
+        // Pass 2: downsample + blur the scene into the quarter-res glow target.
+        BeginTextureMode(glow);
+            ClearBackground(BLACK);
+            BeginShaderMode(glowShader);
+                DrawTexturePro(scene.texture,
+                    (Rectangle){ 0, 0, (float)scene.texture.width, (float)scene.texture.height },
+                    (Rectangle){ 0, 0, (float)glow.texture.width, (float)glow.texture.height },
+                    (Vector2){ 0, 0 }, 0.0f, WHITE);
+            EndShaderMode();
+        EndTextureMode();
+
+        // Pass 3: composite — scene upright, then the glow added on top.
         BeginDrawing();
             ClearBackground((Color){ 6, 7, 14, 255 });
-            BeginShaderMode(bloom);
-                // Render texture is y-flipped in OpenGL coordinates.
-                DrawTextureRec(target.texture,
-                    (Rectangle){ 0, 0, (float)target.texture.width, -(float)target.texture.height },
-                    (Vector2){ 0, 0 }, WHITE);
-            EndShaderMode();
+            // The scene render texture is y-flipped; a negative source height un-flips it.
+            DrawTextureRec(scene.texture,
+                (Rectangle){ 0, 0, (float)scene.texture.width, -(float)scene.texture.height },
+                (Vector2){ 0, 0 }, WHITE);
+            // The glow texture's flip cancels during pass 2, so it composites upright
+            // with a positive source; stretch the quarter-res glow to the full screen.
+            // Set NOGLOW=1 in the environment to skip the glow (weak GPUs / A-B tests).
+            if (getenv("NOGLOW") == NULL) {
+                BeginBlendMode(BLEND_ADDITIVE);
+                DrawTexturePro(glow.texture,
+                    (Rectangle){ 0, 0, (float)glow.texture.width, (float)glow.texture.height },
+                    (Rectangle){ 0, 0, (float)SCREEN_W, (float)SCREEN_H },
+                    (Vector2){ 0, 0 }, 0.0f, WHITE);
+                EndBlendMode();
+            }
             if (state == STATE_PLAY) {
                 if (flash > 0.0f)
                     DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(WHITE, flash * 0.6f));
@@ -318,8 +341,9 @@ int main(void) {
     }
 
     audio_shutdown();
-    UnloadRenderTexture(target);
-    UnloadShader(bloom);
+    UnloadRenderTexture(scene);
+    UnloadRenderTexture(glow);
+    UnloadShader(glowShader);
     render3d_unload_background();
     CloseWindow();
     return 0;
