@@ -33,6 +33,7 @@ static short *pcm_alloc(int n) {
 // Convert mono 16-bit PCM into a raylib Sound. LoadSoundFromWave copies the
 // data, so the wave buffer is freed right after loading.
 static Sound pcm_to_sound(short *pcm, int n) {
+    if (!pcm) return (Sound){ 0 };
     Wave w = { 0 };
     w.frameCount = (unsigned int)n;
     w.sampleRate = SR;
@@ -60,6 +61,7 @@ static void put32(unsigned char *p, int v) {
 static unsigned char *wav_encode(const short *pcm, int n, int *out_size) {
     int data = n * 2;
     unsigned char *w = (unsigned char *)malloc(44 + (size_t)data);
+    if (!w) return NULL;
     memcpy(w, "RIFF", 4);
     put32(w + 4, 36 + data);
     memcpy(w + 8, "WAVE", 4);
@@ -83,6 +85,7 @@ static unsigned char *wav_encode(const short *pcm, int n, int *out_size) {
 static Sound make_blip(float dur, float freq, float vol) {
     int n = (int)(dur * SR);
     short *pcm = pcm_alloc(n);
+    if (!pcm) return (Sound){ 0 };
     for (int i = 0; i < n; i++) {
         float k = (float)i / (float)n;
         float t = (float)i / SR;
@@ -99,6 +102,7 @@ static Sound make_lock(void) {
     float dur = 0.10f;
     int n = (int)(dur * SR);
     short *pcm = pcm_alloc(n);
+    if (!pcm) return (Sound){ 0 };
     float phase = 0.0f;
     for (int i = 0; i < n; i++) {
         float k = (float)i / (float)n;
@@ -118,6 +122,7 @@ static Sound make_drop(void) {
     float dur = 0.12f;
     int n = (int)(dur * SR);
     short *pcm = pcm_alloc(n);
+    if (!pcm) return (Sound){ 0 };
     float phase = 0.0f;
     for (int i = 0; i < n; i++) {
         float k = (float)i / (float)n;
@@ -138,6 +143,7 @@ static Sound make_clear(void) {
     float note_dur = 0.075f;
     int n = (int)((note_dur * 4 + 0.15f) * SR);
     float *buf = (float *)malloc((size_t)n * sizeof(float));
+    if (!buf) return (Sound){ 0 };
     memset(buf, 0, (size_t)n * sizeof(float));
     for (int j = 0; j < 4; j++) {
         int start = (int)(j * note_dur * SR);
@@ -155,6 +161,7 @@ static Sound make_clear(void) {
         }
     }
     short *pcm = pcm_alloc(n);
+    if (!pcm) { free(buf); return (Sound){ 0 }; }
     for (int i = 0; i < n; i++)
         pcm[i] = (short)(clampf(buf[i], -1.0f, 1.0f) * 32767.0f);
     free(buf);
@@ -166,6 +173,7 @@ static Sound make_game_over(void) {
     float dur = 0.60f;
     int n = (int)(dur * SR);
     short *pcm = pcm_alloc(n);
+    if (!pcm) return (Sound){ 0 };
     float phase = 0.0f;
     for (int i = 0; i < n; i++) {
         float k = (float)i / (float)n;
@@ -196,6 +204,7 @@ static const int BASS_ROOTS[4] = { 52, 57, 52, 57 };  // E3 A3 E3 A3 (one per ba
 static Music synth_music(void) {
     int n = (int)(TOTAL_BEATS * BEAT_SEC * SR);
     float *buf = (float *)malloc((size_t)n * sizeof(float));
+    if (!buf) return (Music){ 0 };
     memset(buf, 0, (size_t)n * sizeof(float));
 
     // Lead: square wave with continuous phase, per-note attack/release.
@@ -237,6 +246,7 @@ static Music synth_music(void) {
     }
 
     short *pcm = pcm_alloc(n);
+    if (!pcm) { free(buf); return (Music){ 0 }; }
     for (int i = 0; i < n; i++)
         pcm[i] = (short)(clampf(buf[i], -1.0f, 1.0f) * 32767.0f);
     free(buf);
@@ -244,6 +254,7 @@ static Music synth_music(void) {
     free(music_wav);
     music_wav = wav_encode(pcm, n, &music_wav_size);
     free(pcm);
+    if (!music_wav) return (Music){ 0 };
     Music m = LoadMusicStreamFromMemory(".wav", music_wav, music_wav_size);
     return m;
 }
@@ -263,10 +274,13 @@ void audio_init(void) {
     snd_over = make_game_over();
 
     music = synth_music();
-    SetMusicVolume(music, 0.55f);
-    PlayMusicStream(music);
     music_on = true;
-    music_playing = true;
+    music_playing = false;
+    if (music.frameCount > 0) {   // synthesis/allocation may have failed
+        SetMusicVolume(music, 0.55f);
+        PlayMusicStream(music);
+        music_playing = true;
+    }
 }
 
 void audio_update(void) {

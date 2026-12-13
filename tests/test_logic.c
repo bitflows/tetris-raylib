@@ -192,6 +192,19 @@ static void test_apply_score_clamps_large_clears(void) {
     CHECK(g.score == 800 * level0);     // clamped to the 4-line score, no OOB read
 }
 
+static void test_lock_above_board_tops_out(void) {
+    Game g;
+    game_init(&g, 1u);
+    g.current = TETROMINO_T;
+    // Fill row 1 so a T-piece sitting one row above the board cannot fall and
+    // locks with a cell above the board -> lock out (game over).
+    for (int x = 0; x < BOARD_WIDTH; x++) g.cells[1][x] = 1;
+    g.cur_y = -1;
+    CHECK(game_is_valid_position(&g, TETROMINO_T, 0, g.cur_x, -1) == true);
+    game_hard_drop(&g);
+    CHECK(g.game_over == true);
+}
+
 int main(void) {
     printf("Running game-logic tests...\n");
     test_piece_shapes();
@@ -207,6 +220,7 @@ int main(void) {
     test_multi_line_clear_records_original_rows();
     test_tetris_clears_four_rows();
     test_apply_score_clamps_large_clears();
+    test_lock_above_board_tops_out();
     printf("tests run: %d, failed: %d\n", g_run, g_failed);
     return g_failed ? 1 : 0;
 }

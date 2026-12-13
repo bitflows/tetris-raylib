@@ -14,30 +14,37 @@
 // Bloom/glow post-processing fragment shader (GLSL 330). Samples a neighborhood
 // of the scene texture and adds a glow. Uses the default vertex shader, so it is
 // embedded as a string (no external shader files -> self-contained cross-platform).
-static const char *BLOOM_FS =
-    "#version 330\n"
-    "in vec2 fragTexCoord;\n"
-    "in vec4 fragColor;\n"
-    "uniform sampler2D texture0;\n"
-    "uniform vec4 colDiffuse;\n"
-    "out vec4 finalColor;\n"
-    "const vec2 size = vec2(1280.0, 720.0);\n"
-    "const float samples = 7.0;\n"
-    "const float quality = 2.0;\n"
-    "const float threshold = 0.30;\n"
-    "const float intensity = 1.6;\n"
-    "void main() {\n"
-    "    vec4 sum = vec4(0.0);\n"
-    "    vec2 sizeFactor = vec2(1.0) / size * quality;\n"
-    "    vec4 source = texture(texture0, fragTexCoord);\n"
-    "    const int range = 3;\n"
-    "    for (int x = -range; x <= range; x++)\n"
-    "        for (int y = -range; y <= range; y++)\n"
-    "            sum += texture(texture0, fragTexCoord + vec2(x, y) * sizeFactor);\n"
-    "    vec4 blurred = sum / (samples * samples);\n"
-    "    vec3 glow = max(blurred.rgb - vec3(threshold), vec3(0.0));\n"
-    "    finalColor = vec4(source.rgb + glow * intensity, source.a) * colDiffuse;\n"
-    "}\n";
+// The framebuffer size is baked in from SCREEN_W/H so glow sampling stays correct
+// if the resolution ever changes.
+static Shader load_bloom_shader(void) {
+    static char src[1024];
+    snprintf(src, sizeof(src),
+        "#version 330\n"
+        "in vec2 fragTexCoord;\n"
+        "in vec4 fragColor;\n"
+        "uniform sampler2D texture0;\n"
+        "uniform vec4 colDiffuse;\n"
+        "out vec4 finalColor;\n"
+        "const vec2 size = vec2(%d.0, %d.0);\n"
+        "const float samples = 7.0;\n"
+        "const float quality = 2.0;\n"
+        "const float threshold = 0.30;\n"
+        "const float intensity = 1.6;\n"
+        "void main() {\n"
+        "    vec4 sum = vec4(0.0);\n"
+        "    vec2 sizeFactor = vec2(1.0) / size * quality;\n"
+        "    vec4 source = texture(texture0, fragTexCoord);\n"
+        "    const int range = 3;\n"
+        "    for (int x = -range; x <= range; x++)\n"
+        "        for (int y = -range; y <= range; y++)\n"
+        "            sum += texture(texture0, fragTexCoord + vec2(x, y) * sizeFactor);\n"
+        "    vec4 blurred = sum / (samples * samples);\n"
+        "    vec3 glow = max(blurred.rgb - vec3(threshold), vec3(0.0));\n"
+        "    finalColor = vec4(source.rgb + glow * intensity, source.a) * colDiffuse;\n"
+        "}\n",
+        SCREEN_W, SCREEN_H);
+    return LoadShaderFromMemory(NULL, src);
+}
 
 // ----- horizontal auto-shift (DAS / ARR) -----
 static const float DAS = 0.16f;
@@ -46,6 +53,7 @@ static const float ARR = 0.045f;
 typedef struct { bool held; float timer; float next; } HorizontalShift;
 static HorizontalShift left_shift = { false, 0.0f, DAS };
 static HorizontalShift right_shift = { false, 0.0f, DAS };
+static int last_move_dir = 0;   // -1 left / +1 right: direction pressed most recently
 
 // ----- effects state (driven by lock/clear events) -----
 static int seen_serial = 0;   // last-consumed game.lock_serial
@@ -72,8 +80,14 @@ static void update_horizontal_shift(HorizontalShift *s, Game *g, bool down, bool
     }
 }
 
+// Seed for a new game: wall-clock seconds mixed with millisecond-resolution
+// elapsed time, so restarting within the same second still varies the sequence.
+static unsigned int game_seed(void) {
+    return (unsigned int)time(NULL) ^ (unsigned int)(GetTime() * 1000.0f);
+}
+
 static void start_game(Game *g) {
-    game_init(g, (unsigned int)time(NULL));
+    game_init(g, game_seed());
     seen_serial = g->lock_serial;
     flash = 0.0f;
     was_over = false;
@@ -102,8 +116,18 @@ static void handle_input(Game *g, float dt) {
     // paused (music is stopped there) and not after game over.
     if (IsKeyPressed(KEY_M)) audio_toggle_music();
 
-    update_horizontal_shift(&left_shift, g, IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A), true, dt);
-    update_horizontal_shift(&right_shift, g, IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D), false, dt);
+    bool left_down = IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A);
+    bool right_down = IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D);
+    if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A)) last_move_dir = -1;
+    if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) last_move_dir = 1;
+    if (left_down && right_down) {
+        // Both held at once: only the most recently pressed direction acts,
+        // so the piece does not jitter at 2x speed.
+        if (last_move_dir == -1) right_down = false;
+        else if (last_move_dir == 1) left_down = false;
+    }
+    update_horizontal_shift(&left_shift, g, left_down, true, dt);
+    update_horizontal_shift(&right_shift, g, right_down, false, dt);
 
     if ((IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W) || IsKeyPressed(KEY_X)) && game_rotate_cw(g))
         audio_rotate();
@@ -116,7 +140,7 @@ static void handle_input(Game *g, float dt) {
     if (IsKeyPressed(KEY_SPACE)) {
         game_hard_drop(g);
         audio_drop();
-        render3d_shake(0.12f);
+        // Camera shake is owned by the lock event below, so it is not added here.
     }
 }
 
@@ -216,11 +240,11 @@ int main(void) {
 
     // Post-processing: render the scene to a texture, then draw it back with bloom.
     RenderTexture2D target = LoadRenderTexture(SCREEN_W, SCREEN_H);
-    Shader bloom = LoadShaderFromMemory(NULL, BLOOM_FS);
+    Shader bloom = load_bloom_shader();
 
     Camera3D camera = render3d_make_camera();
     Game game;
-    game_init(&game, (unsigned int)time(NULL));
+    game_init(&game, game_seed());
     seen_serial = game.lock_serial;
 
     while (!WindowShouldClose()) {

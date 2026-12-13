@@ -99,6 +99,7 @@ static void lock_piece(Game *g) {
     g->last_lock_type = g->current;
     int box = tetromino_box_size(g->current);
     const int *m = tetromino_matrix(g->current, g->cur_rot);
+    bool above = false;
     for (int i = 0; i < box; i++) {
         for (int j = 0; j < box; j++) {
             if (m[i * box + j]) {
@@ -106,9 +107,12 @@ static void lock_piece(Game *g) {
                 int by = g->cur_y + i;
                 if (bx >= 0 && bx < BOARD_WIDTH && by >= 0 && by < BOARD_HEIGHT)
                     g->cells[by][bx] = (int)g->current + 1;
+                else if (by < 0)
+                    above = true;   // locked above the visible board -> top out
             }
         }
     }
+    if (above) g->game_over = true;
     int cleared = game_clear_lines(g);
     g->lock_serial++;
     apply_score(g, cleared);

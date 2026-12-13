@@ -93,6 +93,17 @@ void scores_load(void) {
         if (v > 0) table[slot++] = (int)v;
         p = end;
     }
+    // Sort descending so scores_best()/scores_record() stay correct even if
+    // the file was hand-edited out of order.
+    for (int i = 1; i < SCORE_SLOTS; i++) {
+        int v = table[i];
+        int j = i - 1;
+        while (j >= 0 && table[j] < v) {
+            table[j + 1] = table[j];
+            j--;
+        }
+        table[j + 1] = v;
+    }
 }
 
 int scores_best(void) {
