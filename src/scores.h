@@ -14,4 +14,8 @@ int scores_best(void);           // best score (0 if none recorded)
 bool scores_record(int score);   // insert + persist; true if it made the top 5
 const int *scores_table(void);   // SCORE_SLOTS entries, descending, 0 = empty
 
+// Override the storage path (tests inject a temp file this way). Pass NULL to
+// revert to the default user-config location.
+void scores_set_path(const char *path);
+
 #endif // TETRIS_SCORES_H

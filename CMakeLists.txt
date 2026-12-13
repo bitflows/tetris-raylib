@@ -51,17 +51,31 @@ add_executable(test_logic
 )
 target_include_directories(test_logic PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
+# ---------------------------------------------------------------------------
+# Unit tests for the scores module (injects a temp path; links raylib for its
+# file IO but needs no window/display).
+# ---------------------------------------------------------------------------
+add_executable(test_scores
+    tests/test_scores.c
+    src/scores.c
+)
+target_link_libraries(test_scores PRIVATE raylib)
+target_include_directories(test_scores PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
 # Warnings for our own code (raylib is fetched with its own settings).
 if (MSVC)
     target_compile_options(tetris PRIVATE /W4)
     target_compile_options(test_logic PRIVATE /W4)
+    target_compile_options(test_scores PRIVATE /W4)
 else()
     target_compile_options(tetris PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(test_logic PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(test_scores PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 enable_testing()
 add_test(NAME logic COMMAND test_logic)
+add_test(NAME scores COMMAND test_scores)
 
 # Nicer folder grouping in IDEs (Visual Studio, Xcode, etc.)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
@@ -72,4 +86,5 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     src/audio.c
     src/scores.c
     tests/test_logic.c
+    tests/test_scores.c
 )

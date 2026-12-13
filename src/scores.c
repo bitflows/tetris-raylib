@@ -6,6 +6,7 @@
 #include <limits.h>
 
 static int table[SCORE_SLOTS] = { 0 };
+static char override_path[1024] = { 0 };   // non-empty -> use instead of config dir
 
 // Append src to dst (which holds dstsz bytes), truncating if needed; dst is
 // always NUL-terminated. Using memcpy instead of "%s" formatting keeps
@@ -19,8 +20,17 @@ static void append_str(char *dst, size_t dstsz, size_t *len, const char *src) {
     dst[*len] = '\0';
 }
 
+void scores_set_path(const char *path) {
+    override_path[0] = '\0';
+    if (path) {
+        size_t len = 0;
+        append_str(override_path, sizeof(override_path), &len, path);
+    }
+}
+
 // Config file path, created per platform. Forward slashes work on Windows too.
 static const char *scores_path(void) {
+    if (override_path[0]) return override_path;   // test injection
     static char path[1024];
     static char cfg[512];
     const char *base = NULL;

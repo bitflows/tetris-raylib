@@ -1,0 +1,59 @@
+// Unit tests for the scores module. Uses an injected temp path (scores_set_path)
+// so it never touches the real user-config directory. Links raylib for its file
+// IO but needs no window/display.
+#include "scores.h"
+#include <stdio.h>
+
+static int g_run = 0;
+static int g_failed = 0;
+
+#define CHECK(cond) \
+    do { \
+        g_run++; \
+        if (!(cond)) { \
+            g_failed++; \
+            printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+        } \
+    } while (0)
+
+int main(void) {
+    printf("Running scores tests...\n");
+    const char *path = "tetris3d_scores_test.tmp";   // relative: works on Linux + Windows
+    scores_set_path(path);
+    remove(path);                                    // start clean
+
+    scores_load();
+    CHECK(scores_best() == 0);                       // no file -> best 0
+
+    // Fill the table (descending), checking insertion order.
+    CHECK(scores_record(500) == true);
+    CHECK(scores_record(400) == true);
+    CHECK(scores_record(300) == true);
+    CHECK(scores_record(200) == true);
+    CHECK(scores_record(100) == true);
+    CHECK(scores_best() == 500);
+
+    // Persisted and descending after a reload.
+    scores_load();
+    CHECK(scores_best() == 500);
+    const int *t = scores_table();
+    CHECK(t[0] == 500 && t[1] == 400 && t[2] == 300 && t[3] == 200 && t[4] == 100);
+
+    // With a full table, a low score is rejected and a high one inserts at top.
+    CHECK(scores_record(50) == false);
+    CHECK(scores_record(900) == true);
+    scores_load();
+    CHECK(scores_best() == 900);
+    CHECK(scores_table()[1] == 500);                 // 500 pushed to second
+
+    // A hand-edited, unsorted file is sorted on load.
+    FILE *f = fopen(path, "w");
+    if (f) { fprintf(f, "150\n900\n300\n"); fclose(f); }
+    scores_load();
+    const int *t2 = scores_table();
+    CHECK(t2[0] == 900 && t2[1] == 300 && t2[2] == 150);
+
+    remove(path);
+    printf("scores tests run: %d, failed: %d\n", g_run, g_failed);
+    return g_failed ? 1 : 0;
+}
