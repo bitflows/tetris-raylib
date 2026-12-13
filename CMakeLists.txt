@@ -11,6 +11,10 @@ if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
+# Treat warnings as errors for our own targets (CI turns this on as a
+# warning-regression guard). Off by default so other toolchains stay flexible.
+option(TETRIS_WERROR "Treat warnings as errors for project targets" OFF)
+
 # ---------------------------------------------------------------------------
 # raylib, fetched from source so the same CMake project builds on Linux and
 # Windows without prebuilt binaries.
@@ -71,6 +75,18 @@ else()
     target_compile_options(tetris PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(test_logic PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(test_scores PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if (TETRIS_WERROR)
+    if (MSVC)
+        target_compile_options(tetris PRIVATE /WX)
+        target_compile_options(test_logic PRIVATE /WX)
+        target_compile_options(test_scores PRIVATE /WX)
+    else()
+        target_compile_options(tetris PRIVATE -Werror)
+        target_compile_options(test_logic PRIVATE -Werror)
+        target_compile_options(test_scores PRIVATE -Werror)
+    endif()
 endif()
 
 enable_testing()

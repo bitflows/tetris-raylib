@@ -25,16 +25,16 @@ jobs:
             libxrandr-dev libxi-dev libxext-dev libxfixes-dev libgl1-mesa-dev xvfb
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTETRIS_WERROR=ON
 
       - name: Build
         run: cmake --build build --config Release --parallel
 
-      - name: Logic tests (Linux)
+      - name: Run tests (Linux)
         if: runner.os == 'Linux'
-        run: ./build/test_logic
+        run: ctest --test-dir build --output-on-failure
 
-      - name: Logic tests (Windows)
+      - name: Run tests (Windows)
         if: runner.os == 'Windows'
         run: ctest --test-dir build -C Release --output-on-failure
 
@@ -51,3 +51,33 @@ jobs:
             echo "game exited early"
             exit 1
           fi
+
+  sanitizers:
+    name: ASan/UBSan (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxinerama-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libxext-dev libxfixes-dev libgl1-mesa-dev
+
+      - name: Configure with sanitizers
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          -DTETRIS_WERROR=ON
+
+      - name: Build (game + tests compiled under sanitizers)
+        run: cmake --build build --parallel
+
+      - name: Run tests under sanitizers
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: |
+          ./build/test_logic
+          ./build/test_scores
