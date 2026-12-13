@@ -4,6 +4,13 @@ project(tetris_raylib C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
+# Default single-config generators (Makefiles/Ninja) to Release so a plain
+# `cmake -S . -B build` is not an unoptimized -O0 build. Multi-config generators
+# (Visual Studio/Xcode) pick their own configuration and are left alone.
+if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+
 # ---------------------------------------------------------------------------
 # raylib, fetched from source so the same CMake project builds on Linux and
 # Windows without prebuilt binaries.
