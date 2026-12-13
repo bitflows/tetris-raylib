@@ -28,8 +28,22 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/raysan5/raylib.git
     GIT_TAG        5.5
     GIT_SHALLOW    TRUE
+    # raylib declares cmake_minimum_required(VERSION 3.5); CMake >= 3.31
+    # warns about declared minimums below 3.10. Patch the fetched source so
+    # dependency configuration stays warning-free (runs in raylib-src/).
+    PATCH_COMMAND ${CMAKE_COMMAND} -P
+        "${CMAKE_CURRENT_LIST_DIR}/cmake/patch_raylib_cmake_min.cmake"
 )
 FetchContent_MakeAvailable(raylib)
+
+# raylib's bundled third-party code (miniaudio.h, jar_mod.h) and some of its
+# older sources trigger benign warnings on newer GCC/Clang: ignored
+# read/fread/fgets return values, and a jar_mod title-copy overflow note.
+# Silence exactly those classes on the dependency only -- our own targets
+# keep full warnings, and CI still builds them with -Werror (TETRIS_WERROR).
+if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(raylib PRIVATE -Wno-unused-result -Wno-stringop-overflow)
+endif()
 
 # ---------------------------------------------------------------------------
 # Game executable
