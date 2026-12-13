@@ -1,6 +1,8 @@
 #include "render3d.h"
+#include "raymath.h"      // MatrixIdentity() for DrawMesh (raylib.h has the types, not the math fns)
 #include <math.h>
 #include <string.h>
+#include <stdlib.h>
 
 // ----- piece colors -------------------------------------------------------
 // Nested-brace initializers (not compound literals) so the array is a constant
@@ -48,6 +50,90 @@ static Color brighten(Color c, float amount) {
         (unsigned char)(c.b + (255 - c.b) * amount),
         c.a
     };
+}
+
+// ----- locked-board mesh cache ---------------------------------------------
+// The locked-block solids only change on lock/clear, but the scene is redrawn
+// every frame. Cache them in one GPU mesh (rebuilt only when lock_serial
+// changes) and draw with a single DrawMesh; the edge wireframes stay in the
+// immediate path because they are cheap and preserve the current look.
+static Mesh locked_mesh = { 0 };
+static Material locked_material = { 0 };
+static int locked_serial = -1;
+static bool locked_mesh_loaded = false;
+static bool locked_material_loaded = false;
+
+static void free_locked_mesh(void) {
+    if (locked_mesh_loaded) {
+        UnloadMesh(locked_mesh);   // frees GPU buffers and the CPU-side arrays
+        locked_mesh = (Mesh){ 0 };
+        locked_mesh_loaded = false;
+    }
+}
+
+static void rebuild_locked_mesh(const Game *g) {
+    free_locked_mesh();
+    locked_serial = g->lock_serial;
+
+    int count = 0;
+    for (int r = 0; r < BOARD_HEIGHT; r++)
+        for (int c = 0; c < BOARD_WIDTH; c++)
+            if (g->cells[r][c] > 0) count++;
+    if (count == 0) return;
+
+    if (!locked_material_loaded) {
+        locked_material = LoadMaterialDefault();   // white diffuse -> vertex colors show
+        locked_material_loaded = true;
+    }
+
+    // Unit-cube template (positions, normals, indices) reused for every cell.
+    Mesh tmpl = GenMeshCube(CUBE_SIZE, CUBE_SIZE, CUBE_SIZE);
+    int verts = count * 24;
+    int tris = count * 12;
+    float *pos = (float *)malloc((size_t)verts * 3 * sizeof(float));
+    float *nrm = (float *)malloc((size_t)verts * 3 * sizeof(float));
+    unsigned char *col = (unsigned char *)malloc((size_t)verts * 4 * sizeof(unsigned char));
+    unsigned short *idx = (unsigned short *)malloc((size_t)tris * 3 * sizeof(unsigned short));
+    if (!pos || !nrm || !col || !idx) {
+        free(pos); free(nrm); free(col); free(idx);
+        UnloadMesh(tmpl);
+        return;   // allocation failed: degrade to wireframes only
+    }
+
+    int voff = 0, ioff = 0;
+    for (int r = 0; r < BOARD_HEIGHT; r++)
+        for (int c = 0; c < BOARD_WIDTH; c++) {
+            int v = g->cells[r][c];
+            if (v <= 0) continue;
+            Vector3 center = cell_center(c, r);
+            Color pc = PIECE_COLORS[v - 1];
+            for (int k = 0; k < 24; k++) {
+                pos[(voff + k) * 3 + 0] = tmpl.vertices[k * 3 + 0] + center.x;
+                pos[(voff + k) * 3 + 1] = tmpl.vertices[k * 3 + 1] + center.y;
+                pos[(voff + k) * 3 + 2] = tmpl.vertices[k * 3 + 2] + center.z;
+                nrm[(voff + k) * 3 + 0] = tmpl.normals[k * 3 + 0];
+                nrm[(voff + k) * 3 + 1] = tmpl.normals[k * 3 + 1];
+                nrm[(voff + k) * 3 + 2] = tmpl.normals[k * 3 + 2];
+                col[(voff + k) * 4 + 0] = pc.r;
+                col[(voff + k) * 4 + 1] = pc.g;
+                col[(voff + k) * 4 + 2] = pc.b;
+                col[(voff + k) * 4 + 3] = pc.a;
+            }
+            for (int k = 0; k < 36; k++)
+                idx[ioff + k] = (unsigned short)(tmpl.indices[k] + voff);
+            voff += 24;
+            ioff += 36;
+        }
+    UnloadMesh(tmpl);
+
+    locked_mesh.vertices = pos;
+    locked_mesh.normals = nrm;
+    locked_mesh.colors = col;
+    locked_mesh.indices = idx;
+    locked_mesh.vertexCount = verts;
+    locked_mesh.triangleCount = tris;
+    UploadMesh(&locked_mesh, false);
+    locked_mesh_loaded = true;
 }
 
 // ----- background: gradient + twinkling starfield -------------------------
@@ -105,6 +191,12 @@ void render3d_draw_background(int screenW, int screenH, float time) {
 void render3d_unload_background(void) {
     UnloadTexture(bgGradient);
     bgGradient = (Texture2D){ 0 };
+    free_locked_mesh();
+    if (locked_material_loaded) {
+        UnloadMaterial(locked_material);
+        locked_material = (Material){ 0 };
+        locked_material_loaded = false;
+    }
 }
 
 // ----- playfield ----------------------------------------------------------
@@ -140,11 +232,17 @@ static void draw_block(Vector3 pos, Color color) {
 }
 
 static void draw_locked(const Game *g) {
+    // Solids come from a cached mesh, rebuilt only when the board changes.
+    if (g->lock_serial != locked_serial) rebuild_locked_mesh(g);
+    if (locked_mesh_loaded)
+        DrawMesh(locked_mesh, locked_material, MatrixIdentity());
+    // Edge wireframes stay immediate (cheap, and keep the current block look).
     for (int row = 0; row < BOARD_HEIGHT; row++)
         for (int col = 0; col < BOARD_WIDTH; col++) {
             int v = g->cells[row][col];
             if (v > 0)
-                draw_block(cell_center(col, row), PIECE_COLORS[v - 1]);
+                DrawCubeWires(cell_center(col, row), CUBE_SIZE, CUBE_SIZE, CUBE_SIZE,
+                              brighten(PIECE_COLORS[v - 1], 0.45f));
         }
 }
 
@@ -292,4 +390,5 @@ void render3d_reset_fx(void) {
     memset(particles, 0, sizeof(particles));
     particle_cursor = 0;
     shake_energy = 0.0f;
+    locked_serial = -1;   // force the locked-board mesh to rebuild for the new game
 }
