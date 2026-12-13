@@ -205,6 +205,74 @@ static void test_lock_above_board_tops_out(void) {
     CHECK(g.game_over == true);
 }
 
+static void test_rotation_floor_kick(void) {
+    Game g;
+    game_init(&g, 1u);
+    g.current = TETROMINO_T;
+    g.cur_rot = 0;
+    g.cur_y = BOARD_HEIGHT - 2;   // T's bottom row rests on the floor (row 19)
+    CHECK(game_is_valid_position(&g, TETROMINO_T, 0, g.cur_x, g.cur_y) == true);
+    CHECK(game_rotate_cw(&g) == true);   // in-place rot1 hits the floor; kicks up
+    CHECK(g.cur_rot == 1);
+    CHECK(g.cur_y >= 0);
+}
+
+static void test_rotation_wall_kick(void) {
+    Game g;
+    game_init(&g, 1u);
+    g.current = TETROMINO_I;
+    g.cur_rot = 1;              // vertical I in column x+2
+    g.cur_x = 7;                // column 9 -> against the right wall
+    g.cur_y = 0;
+    CHECK(game_is_valid_position(&g, TETROMINO_I, 1, 7, 0) == true);  // vertical fits
+    CHECK(game_rotate_cw(&g) == true);   // horizontal would hit the wall; kicks left
+    CHECK(g.cur_rot == 2);
+    CHECK(g.cur_x == 6);         // kicked away from the wall
+}
+
+static void test_gravity_timing(void) {
+    Game g;
+    game_init(&g, 1u);
+    float interval = g.drop_interval;
+    game_update(&g, interval * 0.5f);
+    CHECK(g.cur_y == 0);               // not yet time to fall
+    game_update(&g, interval * 0.6f);  // cumulative 1.1 * interval -> falls once
+    CHECK(g.cur_y == 1);
+    CHECK(g.drop_timer == 0.0f);       // timer reset after the fall
+}
+
+static void test_soft_drop_scores_and_locks(void) {
+    Game g;
+    game_init(&g, 1u);
+    int score0 = g.score;
+    game_soft_drop(&g);
+    CHECK(g.cur_y == 1);
+    CHECK(g.score == score0 + 1);      // soft drop awards 1 point per row
+    for (int i = 0; i < BOARD_HEIGHT; i++) game_soft_drop(&g);  // to the floor and lock
+    int filled = 0;
+    for (int y = 0; y < BOARD_HEIGHT; y++)
+        for (int x = 0; x < BOARD_WIDTH; x++)
+            if (g.cells[y][x]) filled++;
+    CHECK(filled == 4);                // the locked piece left 4 cells behind
+    CHECK(g.game_over == false);
+}
+
+static void test_game_over_transition(void) {
+    Game g;
+    game_init(&g, 1u);
+    // Block the next piece's spawn cells (without filling whole rows, so
+    // nothing clears) -> promoting it must end the game.
+    TetrominoType nxt = g.next;
+    int box = tetromino_box_size(nxt);
+    int sx = (BOARD_WIDTH - box) / 2;
+    const int *m = tetromino_matrix(nxt, 0);
+    for (int i = 0; i < box; i++)
+        for (int j = 0; j < box; j++)
+            if (m[i * box + j]) g.cells[i][j + sx] = 1;
+    game_hard_drop(&g);
+    CHECK(g.game_over == true);
+}
+
 int main(void) {
     printf("Running game-logic tests...\n");
     test_piece_shapes();
@@ -221,6 +289,11 @@ int main(void) {
     test_tetris_clears_four_rows();
     test_apply_score_clamps_large_clears();
     test_lock_above_board_tops_out();
+    test_rotation_floor_kick();
+    test_rotation_wall_kick();
+    test_gravity_timing();
+    test_soft_drop_scores_and_locks();
+    test_game_over_transition();
     printf("tests run: %d, failed: %d\n", g_run, g_failed);
     return g_failed ? 1 : 0;
 }
