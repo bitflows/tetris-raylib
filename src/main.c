@@ -85,6 +85,7 @@ static void start_game(Game *g) {
 
 static void handle_input(Game *g, float dt) {
     if (state == STATE_MENU) {
+        if (IsKeyPressed(KEY_M)) audio_toggle_music();
         if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) start_game(g);
         return;
     }
@@ -96,8 +97,10 @@ static void handle_input(Game *g, float dt) {
         g->paused = !g->paused;
         if (g->paused) audio_music_stop(); else audio_music_resume();
     }
-    if (IsKeyPressed(KEY_M)) audio_toggle_music();
     if (g->paused) return;
+    // Music toggle only applies where music can actually be heard: not while
+    // paused (music is stopped there) and not after game over.
+    if (IsKeyPressed(KEY_M)) audio_toggle_music();
 
     update_horizontal_shift(&left_shift, g, IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A), true, dt);
     update_horizontal_shift(&right_shift, g, IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D), false, dt);
