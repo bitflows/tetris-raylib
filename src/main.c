@@ -54,6 +54,8 @@ typedef struct { bool held; float timer; float next; } HorizontalShift;
 static HorizontalShift left_shift = { false, 0.0f, DAS };
 static HorizontalShift right_shift = { false, 0.0f, DAS };
 static int last_move_dir = 0;   // -1 left / +1 right: direction pressed most recently
+static float soft_drop_timer = 0.0f;
+static const float SOFT_DROP_REPEAT = 0.045f;  // held soft-drop repeat interval (s)
 
 // ----- effects state (driven by lock/clear events) -----
 static int seen_serial = 0;   // last-consumed game.lock_serial
@@ -136,7 +138,22 @@ static void handle_input(Game *g, float dt) {
     if (IsKeyPressed(KEY_C) || IsKeyPressed(KEY_LEFT_SHIFT)) {
         if (game_hold(g)) audio_rotate();
     }
-    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) game_soft_drop(g);
+    // Soft drop: immediate on press, then repeats while held (not edge-only).
+    bool soft_down = IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S);
+    if (soft_down) {
+        if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) {
+            game_soft_drop(g);
+            soft_drop_timer = SOFT_DROP_REPEAT;
+        } else {
+            soft_drop_timer -= dt;
+            if (soft_drop_timer <= 0.0f) {
+                game_soft_drop(g);
+                soft_drop_timer = SOFT_DROP_REPEAT;
+            }
+        }
+    } else {
+        soft_drop_timer = 0.0f;
+    }
     if (IsKeyPressed(KEY_SPACE)) {
         game_hard_drop(g);
         audio_drop();
