@@ -1,10 +1,11 @@
 #ifndef TETRIS_AUDIO_H
 #define TETRIS_AUDIO_H
 
-// Procedural audio: every sound effect and the music loop are synthesized at
+// Procedural audio: every sound effect and the music are synthesized at
 // startup, so the game ships without any audio asset files (self-contained
-// cross-platform build). All functions are safe no-ops when no audio device
-// is available (e.g. headless / CI).
+// cross-platform build). The music is a full ~20 s arrangement of the
+// Korobeiniki tune (lead + bass + drums). All functions are safe no-ops
+// when no audio device is available (e.g. headless / CI).
 
 void audio_init(void);       // init device, synthesize SFX + music, start playback
 void audio_shutdown(void);

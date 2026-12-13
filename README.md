@@ -17,8 +17,9 @@ The gameplay is a classic 10×20 grid; the "3D" is in the presentation — a per
   the title screen and the game-over screen
 - 3D playfield: tray, colored cubes, ghost piece, next-piece preview
 - Particle bursts, camera shake, and a screen flash on line clears
-- Procedurally synthesized sound effects and a looping music track — no audio
-  asset files, everything is generated at startup (`M` toggles music)
+- Procedurally synthesized sound effects and a full ~20 s Korobeiniki music
+  arrangement (lead, bass, drums) — no audio asset files, everything is
+  generated at startup (`M` toggles music)
 - Horizontal auto-shift (DAS/ARR) for responsive movement
 - Pause and game-over/restart
 - Unit tests for the platform-independent game logic

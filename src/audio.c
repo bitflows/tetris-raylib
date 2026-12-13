@@ -189,21 +189,102 @@ static Sound make_game_over(void) {
 }
 
 // ------------------------------------------------------------------ music --
-// Korobeiniki-style melody (public-domain folk tune) in E minor: square lead
-// + sine bass eighths, encoded to WAV in memory and streamed on loop.
-static const struct MelodyNote { int midi; float beats; } MELODY[] = {
+// Full "Korobeiniki" arrangement (public-domain folk tune), ~20 s, streamed
+// on loop: four 4-bar sections in E minor.
+//   A  : the iconic Tetris "Type A" phrase (bars 1-4)
+//   A' : phrase 1 of the folk tune with its characteristic raised seventh,
+//        G# (bars 5-8):  E G# B G# E | A C E D C | B C D E | C A A
+//   B  : phrase 2 of the folk tune (bars 9-12):
+//        F G A G F | E F E D C | B C D E | C A A
+//   A  : reprise of the opening phrase (bars 13-16); the WAV loops seamlessly.
+// Arrangement: square lead + root/fifth eighth-note bass + chiptune drums.
+
+// Melody: MIDI note (0 = rest) and length in beats, 4/4 time.
+static const struct MelodyNote { int midi; float beats; } SONG[] = {
+    // -- A: Type A phrase (bars 1-4) --
     { 76, 1 }, { 71, 0.5f }, { 72, 0.5f }, { 74, 1 }, { 72, 0.5f }, { 71, 0.5f },
     { 69, 1 }, { 69, 0.5f }, { 72, 0.5f }, { 76, 1 }, { 74, 0.5f }, { 72, 0.5f },
     { 71, 1 }, { 71, 0.5f }, { 72, 0.5f }, { 74, 1 }, { 76, 1 },
-    { 72, 1 }, { 69, 1 }, { 69, 1 }, { 0, 1 },   // 0 = rest
+    { 72, 1 }, { 69, 1 }, { 69, 1 }, { 0, 1 },
+    // -- A': folk-tune phrase 1 (bars 5-8) --
+    { 64, 1.5f }, { 68, 0.5f }, { 71, 1 }, { 68, 0.5f }, { 64, 0.5f },
+    { 69, 1.5f }, { 72, 0.5f }, { 76, 1 }, { 74, 0.5f }, { 72, 0.5f },
+    { 71, 1.5f }, { 72, 0.5f }, { 74, 1 }, { 76, 1 },
+    { 72, 1 }, { 69, 1 }, { 69, 1 }, { 0, 1 },
+    // -- B: folk-tune phrase 2 (bars 9-12) --
+    { 77, 1.5f }, { 79, 0.5f }, { 81, 1 }, { 79, 0.5f }, { 77, 0.5f },
+    { 76, 1.5f }, { 77, 0.5f }, { 76, 1 }, { 74, 0.5f }, { 72, 0.5f },
+    { 71, 1.5f }, { 72, 0.5f }, { 74, 1 }, { 76, 1 },
+    { 72, 1 }, { 69, 1 }, { 69, 1 }, { 0, 1 },
+    // -- A: reprise (bars 13-16) --
+    { 76, 1 }, { 71, 0.5f }, { 72, 0.5f }, { 74, 1 }, { 72, 0.5f }, { 71, 0.5f },
+    { 69, 1 }, { 69, 0.5f }, { 72, 0.5f }, { 76, 1 }, { 74, 0.5f }, { 72, 0.5f },
+    { 71, 1 }, { 71, 0.5f }, { 72, 0.5f }, { 74, 1 }, { 76, 1 },
+    { 72, 1 }, { 69, 1 }, { 69, 1 }, { 0, 1 },
 };
-#define MELODY_NOTES ((int)(sizeof(MELODY) / sizeof(MELODY[0])))
-static const int BASS_ROOTS[4] = { 52, 57, 52, 57 };  // E3 A3 E3 A3 (one per bar)
-#define TOTAL_BEATS 16
+#define SONG_NOTES ((int)(sizeof(SONG) / sizeof(SONG[0])))
+
+// One chord per bar (16 bars): bass root and fifth (MIDI), played as
+// alternating eighth notes. Em Am Em Em | E Am Em Em | F C Em Em | Em Am Em Em.
+static const struct BassChord { int root; int fifth; } BASS_CHORDS[16] = {
+    { 52, 47 }, { 57, 52 }, { 52, 47 }, { 52, 47 },
+    { 52, 47 }, { 57, 52 }, { 52, 47 }, { 52, 47 },
+    { 53, 48 }, { 48, 43 }, { 52, 47 }, { 52, 47 },
+    { 52, 47 }, { 57, 52 }, { 52, 47 }, { 52, 47 },
+};
+#define BARS ((int)(sizeof(BASS_CHORDS) / sizeof(BASS_CHORDS[0])))
 #define BEAT_SEC 0.32f
 
+// Gentle soft clip above |0.9| so stacked lead+bass+drums never hard-clip.
+static float soft_clip(float v) {
+    float a = fabsf(v);
+    if (a <= 0.9f) return v;
+    float s = 0.9f + 0.1f * tanhf((a - 0.9f) / 0.1f);
+    return v < 0.0f ? -s : s;
+}
+
+// Drum hits mixed into the float buffer: kick = pitched sine drop, snare and
+// hats = shaped noise bursts. rand() is unseeded, so the pattern is stable
+// across runs.
+static void mix_kick(float *buf, int n, int start) {
+    int len = (int)(0.10f * SR);
+    float phase = 0.0f;
+    for (int j = 0; j < len && start + j < n; j++) {
+        float k = (float)j / (float)len;
+        float f = 150.0f - 100.0f * k;               // 150 -> 50 Hz sweep
+        phase += 2.0f * PI * f / SR;
+        float env = (1.0f - k) * (1.0f - k);
+        // Noise click at the attack keeps the kick audible on small speakers
+        // that roll off the low fundamental (same trick as the lock SFX).
+        float noise = ((float)rand() / (float)RAND_MAX) * 2.0f - 1.0f;
+        float click = (k < 0.08f) ? noise * 0.5f : 0.0f;
+        buf[start + j] += sinf(phase) * env * 0.42f + click * env * 0.10f;
+    }
+}
+
+static void mix_snare(float *buf, int n, int start) {
+    int len = (int)(0.09f * SR);
+    for (int j = 0; j < len && start + j < n; j++) {
+        float k = (float)j / (float)len;
+        float noise = ((float)rand() / (float)RAND_MAX) * 2.0f - 1.0f;
+        buf[start + j] += noise * (1.0f - k) * (1.0f - k) * 0.20f;
+    }
+}
+
+static void mix_hat(float *buf, int n, int start) {
+    int len = (int)(0.03f * SR);
+    for (int j = 0; j < len && start + j < n; j++) {
+        float k = (float)j / (float)len;
+        float noise = ((float)rand() / (float)RAND_MAX) * 2.0f - 1.0f;
+        buf[start + j] += noise * (1.0f - k) * 0.09f;
+    }
+}
+
 static Music synth_music(void) {
-    int n = (int)(TOTAL_BEATS * BEAT_SEC * SR);
+    // Song length follows the melody data -- no magic constant to desync.
+    float total_beats = 0.0f;
+    for (int i = 0; i < SONG_NOTES; i++) total_beats += SONG[i].beats;
+    int n = (int)(total_beats * BEAT_SEC * SR);
     float *buf = (float *)malloc((size_t)n * sizeof(float));
     if (!buf) return (Music){ 0 };
     memset(buf, 0, (size_t)n * sizeof(float));
@@ -211,9 +292,9 @@ static Music synth_music(void) {
     // Lead: square wave with continuous phase, per-note attack/release.
     float beat = 0.0f;
     float phase = 0.0f;
-    for (int i = 0; i < MELODY_NOTES; i++) {
-        int midi = MELODY[i].midi;
-        float len = MELODY[i].beats * BEAT_SEC;
+    for (int i = 0; i < SONG_NOTES; i++) {
+        int midi = SONG[i].midi;
+        float len = SONG[i].beats * BEAT_SEC;
         int start = (int)(beat * BEAT_SEC * SR);
         int count = (int)(len * SR);
         if (midi > 0) {
@@ -227,29 +308,51 @@ static Music synth_music(void) {
                 phase += 2.0f * PI * freq / SR;
             }
         }
-        beat += MELODY[i].beats;
+        beat += SONG[i].beats;
     }
 
-    // Bass: sine eighths on the bar root.
+    // Bass: alternating root/fifth sine eighths per bar chord.
     float bphase = 0.0f;
-    int eighths = TOTAL_BEATS * 2;
+    int eighths = (int)(total_beats * 2.0f);
     for (int e = 0; e < eighths; e++) {
+        int bar = (e / 8) % BARS;
+        int midi = (e & 1) ? BASS_CHORDS[bar].fifth : BASS_CHORDS[bar].root;
         float len = 0.5f * BEAT_SEC;
         int start = (int)(e * len * SR);
         int count = (int)(len * SR);
-        int bar = (e / 8) % 4;
-        float freq = note_hz(BASS_ROOTS[bar]);
+        float freq = note_hz(midi);
         for (int j = 0; j < count && start + j < n; j++) {
             float k = (float)j / (float)count;
-            buf[start + j] += sinf(bphase) * 0.30f * (1.0f - 0.5f * k);
+            buf[start + j] += sinf(bphase) * 0.26f * (1.0f - 0.5f * k);
             bphase += 2.0f * PI * freq / SR;
+        }
+    }
+
+    // Drums: kick on beats 1+3, snare on 2+4, hats on every eighth.
+    int bars = (int)(total_beats / 4.0f);
+    for (int b = 0; b < bars; b++) {
+        int bar_start = (int)(b * 4.0f * BEAT_SEC * SR);
+        for (int bt = 0; bt < 4; bt++) {
+            int t = bar_start + (int)(bt * BEAT_SEC * SR);
+            if (bt == 0 || bt == 2) mix_kick(buf, n, t);
+            else                    mix_snare(buf, n, t);
+            mix_hat(buf, n, t);
+            mix_hat(buf, n, t + (int)(0.5f * BEAT_SEC * SR));
         }
     }
 
     short *pcm = pcm_alloc(n);
     if (!pcm) { free(buf); return (Music){ 0 }; }
-    for (int i = 0; i < n; i++)
-        pcm[i] = (short)(clampf(buf[i], -1.0f, 1.0f) * 32767.0f);
+    // Fade the tail out over ~30 ms so the loop seam never clicks (the mix
+    // ends mid-bass-note); a tiny fade-in guards the noise-driven hat onset.
+    int fade_out = (int)(0.03f * SR);
+    int fade_in = SR / 3000;   // ~0.3 ms
+    for (int i = 0; i < n; i++) {
+        float v = buf[i];
+        if (i < fade_in) v *= (float)i / (float)fade_in;
+        if (i >= n - fade_out) v *= (float)(n - i) / (float)fade_out;
+        pcm[i] = (short)(soft_clip(v) * 32767.0f);
+    }
     free(buf);
 
     free(music_wav);
