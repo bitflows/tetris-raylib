@@ -232,6 +232,10 @@ static void draw_overlays(const Game *g) {
 
 int main(void) {
     InitWindow(SCREEN_W, SCREEN_H, "Tetris 3D");
+    // Lock the window to the design resolution: the render target and HUD anchors
+    // are fixed at SCREEN_W/H, so a resizable window would misplace the scene.
+    SetWindowMinSize(SCREEN_W, SCREEN_H);
+    SetWindowMaxSize(SCREEN_W, SCREEN_H);
     SetTargetFPS(60);
     SetExitKey(KEY_ESCAPE);
     render3d_init_background(SCREEN_W, SCREEN_H);
