@@ -1,5 +1,7 @@
 #include "game.h"
 #include <string.h>
+#include <stdint.h>
+#include <limits.h>
 
 // Gravity speed per level (seconds per cell). Gets faster as levels rise.
 static float drop_interval_for_level(int level) {
@@ -67,12 +69,20 @@ int game_clear_lines(Game *g) {
     return cleared;
 }
 
+// Add points, clamped at INT_MAX: a marathon session could signed-overflow
+// the int score (~26k tetrises at level 100); clamping keeps it defined
+// (SECURITY.md S6). Score stays int-sized for display and the scores table.
+static void score_add(Game *g, int64_t delta) {
+    int64_t s = (int64_t)g->score + delta;
+    g->score = (s > INT_MAX) ? INT_MAX : (int)s;
+}
+
 static void apply_score(Game *g, int cleared) {
     static const int line_scores[5] = { 0, 100, 300, 500, 800 };
     int idx = cleared;
     if (idx < 0) idx = 0;
     if (idx > 4) idx = 4;   // game_clear_lines is public and can clear more than 4
-    g->score += line_scores[idx] * g->level;
+    score_add(g, (int64_t)line_scores[idx] * g->level);
     g->lines += cleared;
     int new_level = g->lines / 10 + 1;
     if (new_level != g->level) {
@@ -213,7 +223,7 @@ void game_soft_drop(Game *g) {
     if (g->game_over || g->paused) return;
     if (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, g->cur_y + 1)) {
         g->cur_y += 1;
-        g->score += 1;
+        score_add(g, 1);
         g->drop_timer = 0.0f;
     } else {
         lock_piece(g);
@@ -224,7 +234,7 @@ void game_hard_drop(Game *g) {
     if (g->game_over || g->paused) return;
     int dist = game_drop_distance(g);
     g->cur_y += dist;
-    g->score += dist * 2;
+    score_add(g, (int64_t)dist * 2);
     lock_piece(g);
 }
 
