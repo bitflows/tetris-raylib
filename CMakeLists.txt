@@ -105,64 +105,17 @@ add_executable(test_flow
 )
 target_include_directories(test_flow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-# Warnings for our own code (raylib is fetched with its own settings).
-if (MSVC)
-    target_compile_options(tetris PRIVATE /W4)
-    target_compile_options(test_logic PRIVATE /W4)
-    target_compile_options(test_scores PRIVATE /W4)
-    target_compile_options(test_audio PRIVATE /W4)
-    target_compile_options(test_flow PRIVATE /W4)
-else()
-    target_compile_options(tetris PRIVATE -Wall -Wextra -Wpedantic)
-    target_compile_options(test_logic PRIVATE -Wall -Wextra -Wpedantic)
-    target_compile_options(test_scores PRIVATE -Wall -Wextra -Wpedantic)
-    target_compile_options(test_audio PRIVATE -Wall -Wextra -Wpedantic)
-    target_compile_options(test_flow PRIVATE -Wall -Wextra -Wpedantic)
-endif()
-
-if (TETRIS_WERROR)
-    if (MSVC)
-        target_compile_options(tetris PRIVATE /WX)
-        target_compile_options(test_logic PRIVATE /WX)
-        target_compile_options(test_scores PRIVATE /WX)
-        target_compile_options(test_audio PRIVATE /WX)
-        target_compile_options(test_flow PRIVATE /WX)
-    else()
-        target_compile_options(tetris PRIVATE -Werror)
-        target_compile_options(test_logic PRIVATE -Werror)
-        target_compile_options(test_scores PRIVATE -Werror)
-        target_compile_options(test_audio PRIVATE -Werror)
-        target_compile_options(test_flow PRIVATE -Werror)
-    endif()
-endif()
-
 # ---------------------------------------------------------------------------
-# Security hardening for our targets (SECURITY.md S3). PIE is the default on
-# modern distros/toolchains; these add stack protection + FORTIFY, and full
-# RELRO where the linker supports it. -D_FORTIFY_SOURCE=2 is warning-free at
-# -O0 (verified), so the Debug/sanitizer builds keep it too.
+# Warnings + hardening for our own targets -- one shared helper instead of the
+# same flag list repeated per target (roadmap item 10). raylib is fetched with
+# its own settings and keeps full warnings apart from the two benign silencing
+# flags near the top of this file.
 # ---------------------------------------------------------------------------
+include(cmake/tetris_target.cmake)
 set(TETRIS_TARGETS tetris test_logic test_scores test_audio test_flow)
 foreach(tgt IN LISTS TETRIS_TARGETS)
-    if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_options(${tgt} PRIVATE -D_FORTIFY_SOURCE=2 -fstack-protector-strong)
-        if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            target_link_options(${tgt} PRIVATE -Wl,-z,relro -Wl,-z,now)
-        endif()
-    elseif (MSVC)
-        target_compile_options(${tgt} PRIVATE /guard:cf)
-        target_link_options(${tgt} PRIVATE /guard:cf)
-    endif()
+    tetris_target_flags(${tgt})
 endforeach()
-
-# Our code deliberately uses the classic CRT API (getenv/fopen for read-only
-# config access); MSVC's C4996 "may be unsafe" deprecation warnings are noise
-# here and fail the /WX builds. Scoped to our targets -- raylib builds clean.
-if (MSVC)
-    foreach(tgt IN LISTS TETRIS_TARGETS)
-        target_compile_definitions(${tgt} PRIVATE _CRT_SECURE_NO_WARNINGS)
-    endforeach()
-endif()
 
 enable_testing()
 add_test(NAME logic COMMAND test_logic)
@@ -183,4 +136,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     tests/test_scores.c
     tests/test_audio.c
     tests/test_flow.c
+    cmake/tetris_target.cmake
+    cmake/patch_raylib_cmake_min.cmake
+    tools/check_coverage.py
 )
