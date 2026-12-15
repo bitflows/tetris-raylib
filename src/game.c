@@ -113,7 +113,7 @@ int game_clear_lines(Game *g) {
 
 // Add points, clamped at INT_MAX: a marathon session could signed-overflow
 // the int score (~26k tetrises at level 100); clamping keeps it defined
-// (SECURITY.md S6). Score stays int-sized for display and the scores table.
+// (docs/SECURITY.md S6). Score stays int-sized for display and the scores table.
 static void score_add(Game *g, int64_t delta) {
     int64_t s = (int64_t)g->score + delta;
     g->score = (s > INT_MAX) ? INT_MAX : (int)s;

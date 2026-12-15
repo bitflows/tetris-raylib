@@ -5,7 +5,7 @@
 #include <string.h>
 #include <limits.h>
 #if !defined(_WIN32)
-#include <sys/stat.h>   // chmod: owner-only scores file (SECURITY.md S4b)
+#include <sys/stat.h>   // chmod: owner-only scores file (docs/SECURITY.md S4b)
 #endif
 
 // Append src to dst (which holds dstsz bytes), truncating if needed; dst is
@@ -102,7 +102,7 @@ static bool scores_save(const Scores *s) {
     bool ok = SaveFileData(scores_path(s), buf, n);
 #if !defined(_WIN32)
     // Owner-only permissions: the file holds only integers, but other local
-    // users/processes need no read access (SECURITY.md S4b, belt-and-braces).
+    // users/processes need no read access (docs/SECURITY.md S4b, belt-and-braces).
     if (ok) chmod(scores_path(s), 0600);
 #endif
     return ok;

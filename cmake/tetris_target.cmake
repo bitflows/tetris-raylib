@@ -7,7 +7,7 @@
 #              TETRIS_WERROR is on (CI's warning-regression guard).
 #   hardening: FORTIFY_SOURCE + stack protector (GNU/Clang, warning-free even
 #              at -O0 so Debug/sanitizer builds keep them); full RELRO on
-#              Linux; /guard:cf on MSVC. SECURITY.md S3.
+#              Linux; /guard:cf on MSVC. docs/SECURITY.md S3.
 #   MSVC CRT:  our code deliberately uses the classic API (getenv/fopen for
 #              read-only config access); C4996 "may be unsafe" is noise that
 #              would fail /WX builds. raylib builds clean with its own flags.
