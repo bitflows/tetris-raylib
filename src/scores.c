@@ -163,18 +163,20 @@ const int *scores_table(void) {
     return table;
 }
 
-bool scores_record(int score) {
-    if (score <= 0) return false;
+ScoresPlacement scores_record(int score) {
+    if (score <= 0) return SCORES_PLACEMENT_NONE;
     int i = 0;
     while (i < SCORE_SLOTS && table[i] >= score) i++;
-    if (i >= SCORE_SLOTS) return false;  // does not make the top 5
+    if (i >= SCORE_SLOTS) return SCORES_PLACEMENT_NONE;  // does not make the top 5
     for (int j = SCORE_SLOTS - 1; j > i; j--) table[j] = table[j - 1];
     table[i] = score;
-    // Placement and persistence are tracked separately: the caller shows
-    // "NEW BEST!" for the placement, and can flag when the write failed so
-    // the player knows the score will not survive a restart (review #4).
+    // Placement and persistence are tracked separately: the caller shows the
+    // placement label ("NEW BEST!" only for first place, "TOP 5!" otherwise)
+    // and can flag when the write failed so the player knows the score will
+    // not survive a restart (review #4). A tie with the best score is not a
+    // new best: it lands after the existing entry.
     last_save_ok = scores_save();
-    return true;
+    return (i == 0) ? SCORES_PLACEMENT_BEST : SCORES_PLACEMENT_TOP5;
 }
 
 bool scores_last_save_ok(void) {

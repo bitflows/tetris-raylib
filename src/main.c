@@ -67,8 +67,8 @@ static bool glow_off = false; // NOGLOW env: skip bloom composite (read once at 
 // ----- game states -----
 typedef enum { STATE_MENU, STATE_PLAY } GameState;
 static GameState state = STATE_MENU;
-static bool new_best = false;   // whether the last game set a new high score
-static bool save_ok = false;    // whether that NEW BEST score actually persisted
+static ScoresPlacement placement = SCORES_PLACEMENT_NONE; // last game's leaderboard result
+static bool save_ok = false;    // whether that placement's score actually persisted
 
 static void update_horizontal_shift(HorizontalShift *s, Game *g, bool down, bool to_left, float dt) {
     if (!down) { s->held = false; s->timer = 0.0f; s->next = DAS; return; }
@@ -96,7 +96,7 @@ static void start_game(Game *g) {
     seen_serial = g->lock_serial;
     flash = 0.0f;
     was_over = false;
-    new_best = false;
+    placement = SCORES_PLACEMENT_NONE;
     save_ok = false;
     render3d_reset_fx();
     state = STATE_PLAY;
@@ -231,12 +231,15 @@ static void draw_overlays(const Game *g) {
         const char *msg = "GAME OVER";
         DrawText(msg, SCREEN_W / 2 - MeasureText(msg, 48) / 2, SCREEN_H / 2 - 70, 48, RED);
         char buf[96];
-        if (new_best && save_ok)
-            snprintf(buf, sizeof(buf), "NEW BEST!  Score %d   -   press R to play again", g->score);
-        else if (new_best)
+        const char *label =
+            placement == SCORES_PLACEMENT_BEST ? "NEW BEST!" :
+            placement == SCORES_PLACEMENT_TOP5 ? "TOP 5!" : NULL;
+        if (label && save_ok)
+            snprintf(buf, sizeof(buf), "%s  Score %d   -   press R to play again", label, g->score);
+        else if (label)
             // Placement is real, but the write failed (e.g. unwritable config
             // dir): say so instead of implying the score was saved (review #4).
-            snprintf(buf, sizeof(buf), "NEW BEST! (not saved)  Score %d   -   press R to play again", g->score);
+            snprintf(buf, sizeof(buf), "%s (not saved)  Score %d   -   press R to play again", label, g->score);
         else
             snprintf(buf, sizeof(buf), "Score %d   Best %d   -   press R to restart", g->score, scores_best());
         DrawText(buf, SCREEN_W / 2 - MeasureText(buf, 22) / 2, SCREEN_H / 2 - 10, 22, RAYWHITE);
@@ -295,7 +298,7 @@ int main(void) {
         if (game.game_over && !was_over) {
             audio_music_stop();
             audio_game_over();
-            new_best = scores_record(game.score);
+            placement = scores_record(game.score);
             save_ok = scores_last_save_ok();
         }
         was_over = game.game_over;
