@@ -395,6 +395,13 @@ void audio_update(void) {
     if (ready && music_playing) UpdateMusicStream(music);
 }
 
+// Test seam: the synthesized song length, or 0 when no audio device was
+// available / the stream failed to load. Lets the audio suite verify real
+// content headlessly without exposing the raylib Music struct.
+int audio_music_frames(void) {
+    return (int)music.frameCount;
+}
+
 void audio_shutdown(void) {
     if (!ready) return;
     UnloadSound(snd_move);

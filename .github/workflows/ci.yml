@@ -81,3 +81,4 @@ jobs:
         run: |
           ./build/test_logic
           ./build/test_scores
+          ./build/test_audio

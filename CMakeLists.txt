@@ -80,15 +80,28 @@ add_executable(test_scores
 target_link_libraries(test_scores PRIVATE raylib)
 target_include_directories(test_scores PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
+# ---------------------------------------------------------------------------
+# Unit tests for the audio module (headless-safe lifecycle; links raylib but
+# needs no window/display -- no audio device just takes the degraded path).
+# ---------------------------------------------------------------------------
+add_executable(test_audio
+    tests/test_audio.c
+    src/audio.c
+)
+target_link_libraries(test_audio PRIVATE raylib)
+target_include_directories(test_audio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
 # Warnings for our own code (raylib is fetched with its own settings).
 if (MSVC)
     target_compile_options(tetris PRIVATE /W4)
     target_compile_options(test_logic PRIVATE /W4)
     target_compile_options(test_scores PRIVATE /W4)
+    target_compile_options(test_audio PRIVATE /W4)
 else()
     target_compile_options(tetris PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(test_logic PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(test_scores PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(test_audio PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 if (TETRIS_WERROR)
@@ -96,16 +109,19 @@ if (TETRIS_WERROR)
         target_compile_options(tetris PRIVATE /WX)
         target_compile_options(test_logic PRIVATE /WX)
         target_compile_options(test_scores PRIVATE /WX)
+        target_compile_options(test_audio PRIVATE /WX)
     else()
         target_compile_options(tetris PRIVATE -Werror)
         target_compile_options(test_logic PRIVATE -Werror)
         target_compile_options(test_scores PRIVATE -Werror)
+        target_compile_options(test_audio PRIVATE -Werror)
     endif()
 endif()
 
 enable_testing()
 add_test(NAME logic COMMAND test_logic)
 add_test(NAME scores COMMAND test_scores)
+add_test(NAME audio COMMAND test_audio)
 
 # Nicer folder grouping in IDEs (Visual Studio, Xcode, etc.)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
@@ -117,4 +133,5 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     src/scores.c
     tests/test_logic.c
     tests/test_scores.c
+    tests/test_audio.c
 )

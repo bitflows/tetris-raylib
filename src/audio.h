@@ -10,6 +10,7 @@
 void audio_init(void);       // init device, synthesize SFX + music, start playback
 void audio_shutdown(void);
 void audio_update(void);     // pump the music stream (call once per frame)
+int audio_music_frames(void); // synthesized music length in frames (0 = none; test seam)
 
 // One-shot sound effects.
 void audio_move(void);
