@@ -76,6 +76,78 @@ const int *tetromino_cells(TetrominoType type, int rotation, int *count) {
     return CELLS[type][r];
 }
 
+// ----- SRS wall kick tables (roadmap item 3) --------------------------------
+// Canonical data from the Tetris wiki (tetris.wiki/SRS), indexed
+// [from][to][offset][x|y] in *wiki* coordinates: x right, y UP. Rotation
+// states: 0 = spawn, 1 = clockwise, 2 = 180, 3 = counter-clockwise, matching
+// the matrices built above. The I piece has its own table; J/L/S/T/Z share
+// one (O is rotation-invariant and simply uses the shared table).
+// tetromino_kicks() converts to board coordinates (y down) on output.
+static const int KICKS_JLSTZ[4][4][KICK_COUNT][2] = {
+    /* from 0 */ {
+        /* to 0 */ { {0,0}, {0,0}, {0,0}, {0,0}, {0,0} },
+        /* to 1 */ { {0,0}, {-1,0}, {-1,+1}, {0,-2}, {-1,-2} },
+        /* to 2 */ { {0,0}, {0,0}, {0,0}, {0,0}, {0,0} },
+        /* to 3 */ { {0,0}, {+1,0}, {+1,+1}, {0,-2}, {+1,-2} },
+    },
+    /* from 1 */ {
+        /* to 0 */ { {0,0}, {+1,0}, {+1,-1}, {0,+2}, {+1,+2} },
+        /* to 1 */ { {0,0}, {0,0}, {0,0}, {0,0}, {0,0} },
+        /* to 2 */ { {0,0}, {+1,0}, {+1,-1}, {0,+2}, {+1,+2} },
+        /* to 3 */ { {0,0}, {0,0}, {0,0}, {0,0}, {0,0} },
+    },
+    /* from 2 */ {
+        /* to 0 */ { {0,0}, {0,0}, {0,0}, {0,0}, {0,0} },
+        /* to 1 */ { {0,0}, {-1,0}, {-1,+1}, {0,-2}, {-1,-2} },
+        /* to 2 */ { {0,0}, {0,0}, {0,0}, {0,0}, {0,0} },
+        /* to 3 */ { {0,0}, {+1,0}, {+1,+1}, {0,-2}, {+1,-2} },
+    },
+    /* from 3 */ {
+        /* to 0 */ { {0,0}, {-1,0}, {-1,-1}, {0,+2}, {-1,+2} },
+        /* to 1 */ { {0,0}, {0,0}, {0,0}, {0,0}, {0,0} },
+        /* to 2 */ { {0,0}, {-1,0}, {-1,-1}, {0,+2}, {-1,+2} },
+        /* to 3 */ { {0,0}, {0,0}, {0,0}, {0,0}, {0,0} },
+    },
+};
+
+static const int KICKS_I[4][4][KICK_COUNT][2] = {
+    /* from 0 */ {
+        /* to 0 */ { {0,0}, {0,0}, {0,0}, {0,0}, {0,0} },
+        /* to 1 */ { {0,0}, {-2,0}, {+1,0}, {-2,-1}, {+1,+2} },
+        /* to 2 */ { {0,0}, {0,0}, {0,0}, {0,0}, {0,0} },
+        /* to 3 */ { {0,0}, {-1,0}, {+2,0}, {-1,+2}, {+2,-1} },
+    },
+    /* from 1 */ {
+        /* to 0 */ { {0,0}, {+2,0}, {-1,0}, {+2,+1}, {-1,-2} },
+        /* to 1 */ { {0,0}, {0,0}, {0,0}, {0,0}, {0,0} },
+        /* to 2 */ { {0,0}, {-1,0}, {+2,0}, {-1,+2}, {+2,-1} },
+        /* to 3 */ { {0,0}, {0,0}, {0,0}, {0,0}, {0,0} },
+    },
+    /* from 2 */ {
+        /* to 0 */ { {0,0}, {0,0}, {0,0}, {0,0}, {0,0} },
+        /* to 1 */ { {0,0}, {+1,0}, {-2,0}, {+1,-2}, {-2,+1} },
+        /* to 2 */ { {0,0}, {0,0}, {0,0}, {0,0}, {0,0} },
+        /* to 3 */ { {0,0}, {+2,0}, {-1,0}, {+2,+1}, {-1,-2} },
+    },
+    /* from 3 */ {
+        /* to 0 */ { {0,0}, {+1,0}, {-2,0}, {+1,-2}, {-2,+1} },
+        /* to 1 */ { {0,0}, {0,0}, {0,0}, {0,0}, {0,0} },
+        /* to 2 */ { {0,0}, {-2,0}, {+1,0}, {-2,-1}, {+1,+2} },
+        /* to 3 */ { {0,0}, {0,0}, {0,0}, {0,0}, {0,0} },
+    },
+};
+
+void tetromino_kicks(TetrominoType type, int from, int to, int out[KICK_COUNT][2]) {
+    const int (*table)[4][KICK_COUNT][2] =
+        (type == TETROMINO_I) ? KICKS_I : KICKS_JLSTZ;
+    int f = ((from % ROTATION_COUNT) + ROTATION_COUNT) % ROTATION_COUNT;
+    int t = ((to % ROTATION_COUNT) + ROTATION_COUNT) % ROTATION_COUNT;
+    for (int k = 0; k < KICK_COUNT; k++) {
+        out[k][0] = table[f][t][k][0];        // dx is the same in both frames
+        out[k][1] = -table[f][t][k][1];       // wiki y-up -> board y-down
+    }
+}
+
 // ----- 7-bag randomizer -----
 
 static unsigned int xorshift32(unsigned int *state) {

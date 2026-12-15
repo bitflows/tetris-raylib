@@ -1,5 +1,6 @@
 // Unit tests for the platform-independent game logic. No raylib / no display.
 #include <stdio.h>
+#include <string.h>
 #include "game.h"
 #include "tetromino.h"
 
@@ -228,6 +229,113 @@ static void test_rotation_wall_kick(void) {
     CHECK(game_rotate_cw(&g) == true);   // horizontal would hit the wall; kicks left
     CHECK(g.cur_rot == 2);
     CHECK(g.cur_x == 6);         // kicked away from the wall
+}
+
+// Brute-force check of the kick tables: on an empty board (walls + floor
+// only), every position where a rotation is impossible in place must become
+// possible through at least one of the five kick offsets. This is the
+// property that makes "standard rotations near walls/floor never fail".
+static void test_kicks_cover_empty_board(void) {
+    Game empty;
+    memset(empty.cells, 0, sizeof(empty.cells));
+    for (int t = 0; t < TETROMINO_COUNT; t++) {
+        for (int from = 0; from < ROTATION_COUNT; from++) {
+            for (int d = 0; d < 2; d++) {
+                int to = (from + (d == 0 ? 1 : ROTATION_COUNT - 1)) % ROTATION_COUNT;
+                for (int x = -4; x <= BOARD_WIDTH + 3; x++) {
+                    for (int y = -5; y < BOARD_HEIGHT; y++) {
+                        if (!game_is_valid_position(&empty, (TetrominoType)t, from, x, y))
+                            continue;
+                        if (game_is_valid_position(&empty, (TetrominoType)t, to, x, y))
+                            continue;                      // in-place works
+                        int kicks[KICK_COUNT][2];
+                        tetromino_kicks((TetrominoType)t, from, to, kicks);
+                        bool covered = false;
+                        for (int k = 0; k < KICK_COUNT && !covered; k++)
+                            covered = game_is_valid_position(&empty, (TetrominoType)t, to,
+                                                             x + kicks[k][0], y + kicks[k][1]);
+                        CHECK(covered);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Roadmap item 3: the canonical SRS kick tables are well-formed, and the I
+// piece really uses its own table (distinct from the shared JLSTZ one).
+static void test_kick_table_structure(void) {
+    for (int t = 0; t < TETROMINO_COUNT; t++) {
+        for (int from = 0; from < ROTATION_COUNT; from++) {
+            for (int to = 0; to < ROTATION_COUNT; to++) {
+                if (from == to) continue;
+                int kicks[KICK_COUNT][2];
+                tetromino_kicks((TetrominoType)t, from, to, kicks);
+                CHECK(kicks[0][0] == 0 && kicks[0][1] == 0);  // in-place tried first
+            }
+        }
+    }
+    int a[KICK_COUNT][2], b[KICK_COUNT][2];
+    tetromino_kicks(TETROMINO_I, 0, 1, a);
+    tetromino_kicks(TETROMINO_T, 0, 1, b);
+    bool differs = false;
+    for (int k = 0; k < KICK_COUNT; k++)
+        if (a[k][0] != b[k][0] || a[k][1] != b[k][1]) differs = true;
+    CHECK(differs);
+}
+
+// The canonical T floor kick: flat on the floor, rotating clockwise, the
+// first two offsets hit the floor and the piece kicks up-left by one.
+static void test_floor_kick_jlstz(void) {
+    Game g;
+    game_init(&g, 1u);
+    g.current = TETROMINO_T;
+    g.cur_rot = 0;
+    while (game_is_valid_position(&g, TETROMINO_T, 0, g.cur_x, g.cur_y + 1))
+        g.cur_y += 1;                       // ground the T (bar on the floor)
+    int x0 = g.cur_x, y0 = g.cur_y;
+    CHECK(game_is_valid_position(&g, TETROMINO_T, 0, x0, y0));
+    CHECK(game_rotate_cw(&g) == true);
+    CHECK(g.cur_rot == 1);
+    CHECK(g.cur_x == x0 - 1);               // board kick (-1, -1): left 1, up 1
+    CHECK(g.cur_y == y0 - 1);
+}
+
+// The canonical I floor kick: the vertical bar needs two rows of headroom,
+// so a flat I on the floor rotating clockwise kicks right 1, up 2.
+static void test_floor_kick_i(void) {
+    Game g;
+    game_init(&g, 1u);
+    g.current = TETROMINO_I;
+    g.cur_rot = 0;
+    while (game_is_valid_position(&g, TETROMINO_I, 0, g.cur_x, g.cur_y + 1))
+        g.cur_y += 1;                       // ground the I (bar on the floor)
+    int x0 = g.cur_x, y0 = g.cur_y;
+    CHECK(game_rotate_cw(&g) == true);
+    CHECK(g.cur_rot == 1);
+    CHECK(g.cur_x == x0 + 1);               // board kick (+1, -2): right 1, up 2
+    CHECK(g.cur_y == y0 - 2);
+}
+
+// With every kick position blocked, the rotation fails and leaves the piece
+// untouched (no partial kicks, no teleporting).
+static void test_rotation_fails_when_blocked(void) {
+    Game g;
+    game_init(&g, 1u);
+    g.current = TETROMINO_T;
+    g.cur_rot = 0;
+    g.cur_x = 2;
+    g.cur_y = 5;
+    // Fill the whole board except the T's own four cells.
+    for (int y = 0; y < BOARD_HEIGHT; y++)
+        for (int x = 0; x < BOARD_WIDTH; x++)
+            g.cells[y][x] = 1;
+    g.cells[5][3] = 0; g.cells[6][2] = 0; g.cells[6][3] = 0; g.cells[6][4] = 0;
+    CHECK(game_is_valid_position(&g, TETROMINO_T, 0, 2, 5));
+    CHECK(game_rotate_cw(&g) == false);
+    CHECK(g.cur_rot == 0);
+    CHECK(g.cur_x == 2);
+    CHECK(g.cur_y == 5);
 }
 
 static void test_gravity_timing(void) {
@@ -554,6 +662,11 @@ int main(void) {
     test_lock_above_board_tops_out();
     test_rotation_floor_kick();
     test_rotation_wall_kick();
+    test_kick_table_structure();
+    test_kicks_cover_empty_board();
+    test_floor_kick_jlstz();
+    test_floor_kick_i();
+    test_rotation_fails_when_blocked();
     test_gravity_timing();
     test_gravity_large_dt_steps_multiple_rows();
     test_soft_drop_scores_and_locks();

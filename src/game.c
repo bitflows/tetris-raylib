@@ -252,11 +252,13 @@ bool game_move_right(Game *g) {
     return false;
 }
 
-// Attempt a rotation, trying a few wall-kick offsets if the rotated position
-// collides. (A simplified kick set; full SRS tables can be added later.)
+// Attempt a rotation with the full SRS wall kicks (roadmap item 3): try the
+// five canonical kick offsets for the transition in order; the first position
+// that fits wins. The I piece uses its own kick table (see tetromino.c).
 static bool try_rotate(Game *g, int new_rot) {
-    static const int kicks[5][2] = { {0, 0}, {-1, 0}, {1, 0}, {0, -1}, {0, 1} };
-    for (int k = 0; k < 5; k++) {
+    int kicks[KICK_COUNT][2];
+    tetromino_kicks(g->current, g->cur_rot, new_rot, kicks);
+    for (int k = 0; k < KICK_COUNT; k++) {
         int nx = g->cur_x + kicks[k][0];
         int ny = g->cur_y + kicks[k][1];
         if (game_is_valid_position(g, g->current, new_rot, nx, ny)) {

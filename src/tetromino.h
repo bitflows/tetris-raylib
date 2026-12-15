@@ -36,6 +36,14 @@ const int *tetromino_matrix(TetrominoType type, int rotation);
 // whole box). Offsets are relative to the piece's bounding box.
 const int *tetromino_cells(TetrominoType type, int rotation, int *count);
 
+// SRS wall kicks (roadmap item 3): the canonical kick data from the Tetris
+// wiki, with the I piece on its own table. Fills out with KICK_COUNT (dx, dy)
+// offsets in *board* coordinates (x right, y down), in test order: the first
+// is always (0, 0) (in-place rotation); try each in order, first fit wins.
+// Only meaningful for from != to (the four rotation-state transitions).
+#define KICK_COUNT 5
+void tetromino_kicks(TetrominoType type, int from, int to, int out[KICK_COUNT][2]);
+
 void tetromino_bag_init(TetrominoBag *bag, unsigned int seed);
 TetrominoType tetromino_bag_next(TetrominoBag *bag);
 
