@@ -3,6 +3,11 @@
 // IO but needs no window/display.
 #include "scores.h"
 #include <stdio.h>
+#if defined(_WIN32)
+#include <direct.h>
+#else
+#include <unistd.h>
+#endif
 
 static int g_run = 0;
 static int g_failed = 0;
@@ -15,6 +20,15 @@ static int g_failed = 0;
             printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
         } \
     } while (0)
+
+// Remove one directory level (raylib has no RemoveDirectory).
+static void rmdir_one(const char *path) {
+#if defined(_WIN32)
+    _rmdir(path);
+#else
+    rmdir(path);
+#endif
+}
 
 int main(void) {
     printf("Running scores tests...\n");
@@ -52,6 +66,26 @@ int main(void) {
     scores_load();
     const int *t2 = scores_table();
     CHECK(t2[0] == 900 && t2[1] == 300 && t2[2] == 150);
+
+    // Regression: missing parent directories are created, so scores persist
+    // even when the whole config tree does not exist yet (fresh
+    // XDG_CONFIG_HOME / ~/.config). Exercises ensure_dir() through the
+    // injected-path seam with a deep nonexistent tree.
+    const char *deep = "tetris3d_deep_test.tmp/does/not/exist/scores.txt";
+    remove(deep);                        // clean slate (file may linger)
+    scores_set_path(deep);
+    scores_load();
+    CHECK(scores_best() == 0);
+    CHECK(scores_record(777) == true);
+    scores_load();
+    CHECK(scores_best() == 777);
+
+    // Clean up: file first, then directories deepest-first.
+    remove(deep);
+    rmdir_one("tetris3d_deep_test.tmp/does/not/exist");
+    rmdir_one("tetris3d_deep_test.tmp/does/not");
+    rmdir_one("tetris3d_deep_test.tmp/does");
+    rmdir_one("tetris3d_deep_test.tmp");
 
     remove(path);
     printf("scores tests run: %d, failed: %d\n", g_run, g_failed);

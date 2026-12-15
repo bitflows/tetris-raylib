@@ -57,6 +57,26 @@ static const char *scores_path(void) {
     return path;
 }
 
+// Create `dir` and every missing parent directory. raylib 5.5's
+// MakeDirectory happens to recurse (its doc says "including full path
+// requested"), but persistence should not depend on that internal detail:
+// walk the path and create each component in order, so every call below only
+// ever needs its own parent to exist.
+static void make_dirs(const char *dir) {
+    char p[1024];
+    size_t len = 0;
+    append_str(p, sizeof(p), &len, dir);
+    for (size_t i = 1; p[i] != '\0'; i++) {
+        if (p[i] == '/' || p[i] == '\\') {
+            char sep = p[i];
+            p[i] = '\0';
+            MakeDirectory(p);
+            p[i] = sep;
+        }
+    }
+    MakeDirectory(p);
+}
+
 static void ensure_dir(void) {
     char p[1024];
     const char *sp = scores_path();
@@ -67,7 +87,7 @@ static void ensure_dir(void) {
     char *slash = strrchr(p, '/');
     if (slash) {
         *slash = '\0';
-        MakeDirectory(p);
+        make_dirs(p);
     }
 }
 
