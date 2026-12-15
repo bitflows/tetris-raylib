@@ -26,7 +26,9 @@ include(FetchContent)
 FetchContent_Declare(
     raylib
     GIT_REPOSITORY https://github.com/raysan5/raylib.git
-    GIT_TAG        5.5
+    # Pinned to the exact commit the "5.5" tag points at (tags are mutable;
+    # a force-moved tag would silently change build content -- SECURITY.md S2).
+    GIT_TAG        c1ab645ca298a2801097931d1079b10ff7eb9df8
     GIT_SHALLOW    TRUE
     # raylib declares cmake_minimum_required(VERSION 3.5); CMake >= 3.31
     # warns about declared minimums below 3.10. Patch the fetched source so
