@@ -22,9 +22,13 @@ int main(void) {
     printf("Running audio tests...\n");
     audio_init();
 
-    // Either degraded (no device -> 0 frames) or a real multi-second song.
+    // Device present -> the song must really synthesize; no device -> the
+    // degraded path must load nothing. Accepting 0 frames unconditionally
+    // would let a silent synthesis failure pass (review #4 coverage note).
+    bool ready = audio_device_ready();
     int frames = audio_music_frames();
-    CHECK(frames == 0 || frames > 10000);
+    if (ready) CHECK(frames > 10000);
+    else       CHECK(frames == 0);
 
     // Every entry point must be safe in both states (no NULL derefs).
     audio_move();

@@ -1,6 +1,8 @@
 #ifndef TETRIS_AUDIO_H
 #define TETRIS_AUDIO_H
 
+#include <stdbool.h>
+
 // Procedural audio: every sound effect and the music are synthesized at
 // startup, so the game ships without any audio asset files (self-contained
 // cross-platform build). The music is a full ~20 s arrangement of the
@@ -11,6 +13,7 @@ void audio_init(void);       // init device, synthesize SFX + music, start playb
 void audio_shutdown(void);
 void audio_update(void);     // pump the music stream (call once per frame)
 int audio_music_frames(void); // synthesized music length in frames (0 = none; test seam)
+bool audio_device_ready(void); // whether the audio device initialized (test seam)
 
 // One-shot sound effects.
 void audio_move(void);

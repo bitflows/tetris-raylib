@@ -404,6 +404,13 @@ int audio_music_frames(void) {
     return (int)music.frameCount;
 }
 
+// Test seam: whether the audio device initialized. The audio suite uses it
+// to demand real synthesis when a device exists (0 frames with a device
+// would mean synthesis silently failed).
+bool audio_device_ready(void) {
+    return ready;
+}
+
 void audio_shutdown(void) {
     if (!ready) return;
     UnloadSound(snd_move);
