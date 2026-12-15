@@ -24,7 +24,8 @@ MINIMUMS = {
     "audio.c": 35,       # degraded path on CI (no audio device); synthesis
                          # verified via audio_song_stats in test_audio
     "main.c": 60,        # covered by the xvfb smoke run (input/HUD/flow)
-    "render3d.c": 50,    # covered by the xvfb smoke run (render passes)
+    "render3d.c": 90,    # covered by the scripted screenshot scenario
+                         # (full render passes) + smoke run
 }
 
 

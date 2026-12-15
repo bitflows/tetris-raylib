@@ -7,6 +7,7 @@
 #include "flow.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include <math.h>
 
@@ -232,7 +233,212 @@ static void draw_overlays(const Game *g) {
     }
 }
 
+// Consume the lock/clear event and drive the presentation effects (shake,
+// SFX, particles, flash). Shared by the interactive loop and the scripted
+// screenshot mode so both exercise the identical event path.
+static void consume_lock_event(Game *g) {
+    if (g->lock_serial != seen_serial) {
+        seen_serial = g->lock_serial;
+        render3d_shake(0.10f);
+        if (g->last_cleared > 0) {
+            audio_clear(g->last_cleared);
+            Color c = tetromino_color(g->last_lock_type);
+            for (int i = 0; i < g->last_cleared && i < 4; i++)
+                render3d_emit_line_burst(g->last_clear_rows[i], c);
+            render3d_shake(0.30f + 0.20f * (float)g->last_cleared);
+            flash = 0.25f + 0.10f * (float)g->last_cleared;
+            if (flash > 0.55f) flash = 0.55f;
+        } else {
+            audio_lock();
+        }
+    }
+}
+
+// One full frame: scene pass (background + 3D playfield + optional menu),
+// quarter-res glow pass, then the composite with HUD/overlays. Shared by the
+// interactive loop and the scripted screenshot mode.
+static void render_composite(Game *g, float time, bool show_menu,
+                             RenderTexture2D scene, RenderTexture2D glow,
+                             Shader glow_shader, Camera3D camera) {
+    // Pass 1: render the scene (background + 3D playfield + menu) full-res.
+    BeginTextureMode(scene);
+        ClearBackground((Color){ 6, 7, 14, 255 });
+        render3d_draw_background(SCREEN_W, SCREEN_H, time);
+        BeginMode3D(camera);
+            render3d_draw_playfield(g);
+            render3d_draw_particles();
+        EndMode3D();
+        if (show_menu) draw_menu(time);
+    EndTextureMode();
+
+    // Pass 2: downsample + blur the scene into the quarter-res glow target.
+    BeginTextureMode(glow);
+        ClearBackground(BLACK);
+        BeginShaderMode(glow_shader);
+            DrawTexturePro(scene.texture,
+                (Rectangle){ 0, 0, (float)scene.texture.width, (float)scene.texture.height },
+                (Rectangle){ 0, 0, (float)glow.texture.width, (float)glow.texture.height },
+                (Vector2){ 0, 0 }, 0.0f, WHITE);
+        EndShaderMode();
+    EndTextureMode();
+
+    // Pass 3: composite — scene upright, then the glow added on top.
+    BeginDrawing();
+        ClearBackground((Color){ 6, 7, 14, 255 });
+        // The scene render texture is y-flipped; a negative source height un-flips it.
+        DrawTextureRec(scene.texture,
+            (Rectangle){ 0, 0, (float)scene.texture.width, -(float)scene.texture.height },
+            (Vector2){ 0, 0 }, WHITE);
+        // The glow texture's flip cancels during pass 2, so it composites upright
+        // with a positive source; stretch the quarter-res glow to the full screen.
+        // Set NOGLOW=1 in the environment to skip the glow (weak GPUs / A-B tests).
+        if (!glow_off) {
+            BeginBlendMode(BLEND_ADDITIVE);
+            DrawTexturePro(glow.texture,
+                (Rectangle){ 0, 0, (float)glow.texture.width, (float)glow.texture.height },
+                (Rectangle){ 0, 0, (float)SCREEN_W, (float)SCREEN_H },
+                (Vector2){ 0, 0 }, 0.0f, WHITE);
+            EndBlendMode();
+        }
+        if (flow_state == FLOW_PLAY) {
+            if (flash > 0.0f)
+                DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(WHITE, flash * 0.6f));
+            draw_hud(g);
+            draw_overlays(g);
+        }
+    EndDrawing();
+}
+
+// ----- scripted screenshot mode (roadmap item 8) ---------------------------
+// TETRIS_SHOT=<path>: run a fixed scenario at a fixed timestep with a seeded
+// RNG (deterministic stars/particles), export the final frame as a PNG and
+// exit (non-zero on failure). CI compares it against a checked-in reference
+// using TETRIS_DIFF below. The scenario: a forced I piece completes the
+// pre-filled bottom row (line clear + effects), then hard drops build a small
+// stack; the capture frame shows the stack, a falling piece, its ghost and
+// the HUD.
+#define SHOT_FRAMES 150
+
+static int run_shot_mode(Game *g, const char *path,
+                         RenderTexture2D scene, RenderTexture2D glow,
+                         Shader glow_shader) {
+    const float dt = 1.0f / 60.0f;
+    game_init(g, 20240607u);              // fixed seed -> reproducible piece order
+    flow_state = FLOW_PLAY;
+    seen_serial = g->lock_serial;
+    flash = 0.0f;
+    // Bottom row filled except a 4-wide gap (cols 3-6): the forced I piece
+    // completes it for a deterministic line clear.
+    for (int x = 0; x < BOARD_WIDTH; x++)
+        if (x < 3 || x > 6) g->cells[BOARD_ROWS - 1][x] = 1;
+
+    Camera3D camera = render3d_make_camera();
+    for (int frame = 0; frame < SHOT_FRAMES; frame++) {
+        switch (frame) {
+            case 1:   // forced I piece -> completes the bottom row -> clear
+                g->current = TETROMINO_I;
+                g->cur_rot = 0;
+                g->cur_x = (BOARD_WIDTH - 4) / 2;
+                g->cur_y = 0;
+                game_hard_drop(g);
+                break;
+            case 45:  game_hard_drop(g); break;
+            case 60:  game_move_left(g); break;
+            case 61:  game_move_left(g); break;
+            case 62:  game_rotate_cw(g); break;
+            case 63:  game_hard_drop(g); break;
+            case 90:  game_hold(g); break;
+            case 91:  game_hard_drop(g); break;
+            case 120: game_move_right(g); break;
+            default: break;
+        }
+        game_update(g, dt);
+        consume_lock_event(g);
+        if (flash > 0.0f) {
+            flash -= dt * 1.6f;
+            if (flash < 0.0f) flash = 0.0f;
+        }
+        render3d_update_particles(dt);
+        camera = render3d_camera(dt);
+        render_composite(g, (float)frame * dt, false, scene, glow, glow_shader, camera);
+    }
+
+    Image img = LoadImageFromScreen();
+    if (img.data == NULL) {
+        printf("shot mode: screen capture failed\n");
+        return 1;
+    }
+    bool ok = ExportImage(img, path);
+    UnloadImage(img);
+    printf("shot mode: %s -> %s\n", ok ? "saved" : "export failed", path);
+    return ok ? 0 : 1;
+}
+
+// TETRIS_DIFF=a.png,b.png: load both images and compare with a small
+// tolerance: a pixel counts as different when any RGB channel deviates by
+// more than 12/255, and the frame fails when more than 0.5% of pixels
+// differ. CPU-only -- runs without a window. Returns the exit code.
+static int run_image_diff(const char *arg) {
+    char path_a[512], path_b[512];
+    const char *comma = strchr(arg, ',');
+    if (!comma) {
+        printf("diff: expected \"a.png,b.png\", got \"%s\"\n", arg);
+        return 1;
+    }
+    size_t la = (size_t)(comma - arg);
+    if (la >= sizeof(path_a)) la = sizeof(path_a) - 1;
+    memcpy(path_a, arg, la);
+    path_a[la] = '\0';
+    snprintf(path_b, sizeof(path_b), "%s", comma + 1);
+
+    Image ia = LoadImage(path_a);
+    Image ib = LoadImage(path_b);
+    if (ia.data == NULL || ib.data == NULL) {
+        printf("diff: could not load %s or %s\n", path_a, path_b);
+        if (ia.data) UnloadImage(ia);
+        if (ib.data) UnloadImage(ib);
+        return 1;
+    }
+
+    int rc = 0;
+    if (ia.width != ib.width || ia.height != ib.height) {
+        printf("diff: size mismatch %dx%d vs %dx%d\n",
+               ia.width, ia.height, ib.width, ib.height);
+        rc = 1;
+    } else {
+        const Color *pa = ia.data, *pb = ib.data;
+        int total = ia.width * ia.height, diff = 0, max_delta = 0;
+        for (int i = 0; i < total; i++) {
+            int d = 0;
+            for (int c = 0; c < 3; c++) {
+                int v = ((const unsigned char *)pa)[i * 4 + c];
+                int w = ((const unsigned char *)pb)[i * 4 + c];
+                int dd = v > w ? v - w : w - v;
+                if (dd > d) d = dd;
+            }
+            if (d > max_delta) max_delta = d;
+            if (d > 12) diff++;
+        }
+        float pct = 100.0f * (float)diff / (float)total;
+        printf("diff: %d/%d pixels differ (%.3f%%), max channel delta %d\n",
+               diff, total, pct, max_delta);
+        if (pct > 0.5f) {
+            printf("diff: FAIL -- frame changed beyond tolerance\n");
+            rc = 1;
+        } else {
+            printf("diff: ok -- frame matches within tolerance\n");
+        }
+    }
+    UnloadImage(ia);
+    UnloadImage(ib);
+    return rc;
+}
+
 int main(void) {
+    // Image comparison mode (screenshot test): CPU-only, no window needed.
+    const char *diff_arg = getenv("TETRIS_DIFF");
+    if (diff_arg) return run_image_diff(diff_arg);
+
     InitWindow(SCREEN_W, SCREEN_H, "Tetris 3D");
     // Lock the window to the design resolution: the render target and HUD anchors
     // are fixed at SCREEN_W/H, so a resizable window would misplace the scene.
@@ -240,6 +446,10 @@ int main(void) {
     SetWindowMaxSize(SCREEN_W, SCREEN_H);
     SetTargetFPS(60);
     SetExitKey(KEY_ESCAPE);
+    // Scripted screenshot mode (roadmap item 8): seed the RNG *before* the
+    // background is generated so stars/particles are reproducible across runs.
+    const char *shot_path = getenv("TETRIS_SHOT");
+    if (shot_path) SetRandomSeed(0x5EEDu);
     render3d_init_background(SCREEN_W, SCREEN_H);
     audio_init();
     scores_load();
@@ -263,93 +473,37 @@ int main(void) {
     game_init(&game, game_seed());
     seen_serial = game.lock_serial;
 
-    while (!WindowShouldClose()) {
-        float dt = GetFrameTime();
-        if (dt > 0.1f) dt = 0.1f;   // clamp after alt-tab / lag spikes
-        float time = (float)GetTime();   // explicit: GetTime() returns double (MSVC C4244)
-        if (exit_at > 0.0f && time >= exit_at) break;
-        audio_update();
+    int shot_rc = 0;
+    if (shot_path) {
+        shot_rc = run_shot_mode(&game, shot_path, scene, glow, glowShader);
+    } else {
+        while (!WindowShouldClose()) {
+            float dt = GetFrameTime();
+            if (dt > 0.1f) dt = 0.1f;   // clamp after alt-tab / lag spikes
+            float time = (float)GetTime();   // explicit: GetTime() returns double (MSVC C4244)
+            if (exit_at > 0.0f && time >= exit_at) break;
+            audio_update();
 
-        handle_input(&game, dt);
-        if (flow_state == FLOW_PLAY) game_update(&game, dt);
+            handle_input(&game, dt);
+            if (flow_state == FLOW_PLAY) game_update(&game, dt);
 
-        // Consume lock/clear events and drive the effects.
-        if (game.lock_serial != seen_serial) {
-            seen_serial = game.lock_serial;
-            render3d_shake(0.10f);
-            if (game.last_cleared > 0) {
-                audio_clear(game.last_cleared);
-                Color c = tetromino_color(game.last_lock_type);
-                for (int i = 0; i < game.last_cleared && i < 4; i++)
-                    render3d_emit_line_burst(game.last_clear_rows[i], c);
-                render3d_shake(0.30f + 0.20f * (float)game.last_cleared);
-                flash = 0.25f + 0.10f * (float)game.last_cleared;
-                if (flash > 0.55f) flash = 0.55f;
-            } else {
-                audio_lock();
+            consume_lock_event(&game);
+            if (game.game_over && !was_over) {
+                audio_music_stop();
+                audio_game_over();
+                placement = scores_record(game.score);
+                save_ok = scores_last_save_ok();
             }
-        }
-        if (game.game_over && !was_over) {
-            audio_music_stop();
-            audio_game_over();
-            placement = scores_record(game.score);
-            save_ok = scores_last_save_ok();
-        }
-        was_over = game.game_over;
-        if (flash > 0.0f) {
-            flash -= dt * 1.6f;
-            if (flash < 0.0f) flash = 0.0f;
-        }
-        if (!game.paused) render3d_update_particles(dt);
-        camera = render3d_camera(dt);
-
-        // Pass 1: render the scene (background + 3D playfield + menu) full-res.
-        BeginTextureMode(scene);
-            ClearBackground((Color){ 6, 7, 14, 255 });
-            render3d_draw_background(SCREEN_W, SCREEN_H, time);
-            BeginMode3D(camera);
-                render3d_draw_playfield(&game);
-                render3d_draw_particles();
-            EndMode3D();
-            if (flow_state == FLOW_MENU) draw_menu(time);
-        EndTextureMode();
-
-        // Pass 2: downsample + blur the scene into the quarter-res glow target.
-        BeginTextureMode(glow);
-            ClearBackground(BLACK);
-            BeginShaderMode(glowShader);
-                DrawTexturePro(scene.texture,
-                    (Rectangle){ 0, 0, (float)scene.texture.width, (float)scene.texture.height },
-                    (Rectangle){ 0, 0, (float)glow.texture.width, (float)glow.texture.height },
-                    (Vector2){ 0, 0 }, 0.0f, WHITE);
-            EndShaderMode();
-        EndTextureMode();
-
-        // Pass 3: composite — scene upright, then the glow added on top.
-        BeginDrawing();
-            ClearBackground((Color){ 6, 7, 14, 255 });
-            // The scene render texture is y-flipped; a negative source height un-flips it.
-            DrawTextureRec(scene.texture,
-                (Rectangle){ 0, 0, (float)scene.texture.width, -(float)scene.texture.height },
-                (Vector2){ 0, 0 }, WHITE);
-            // The glow texture's flip cancels during pass 2, so it composites upright
-            // with a positive source; stretch the quarter-res glow to the full screen.
-            // Set NOGLOW=1 in the environment to skip the glow (weak GPUs / A-B tests).
-            if (!glow_off) {
-                BeginBlendMode(BLEND_ADDITIVE);
-                DrawTexturePro(glow.texture,
-                    (Rectangle){ 0, 0, (float)glow.texture.width, (float)glow.texture.height },
-                    (Rectangle){ 0, 0, (float)SCREEN_W, (float)SCREEN_H },
-                    (Vector2){ 0, 0 }, 0.0f, WHITE);
-                EndBlendMode();
+            was_over = game.game_over;
+            if (flash > 0.0f) {
+                flash -= dt * 1.6f;
+                if (flash < 0.0f) flash = 0.0f;
             }
-            if (flow_state == FLOW_PLAY) {
-                if (flash > 0.0f)
-                    DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(WHITE, flash * 0.6f));
-                draw_hud(&game);
-                draw_overlays(&game);
-            }
-        EndDrawing();
+            if (!game.paused) render3d_update_particles(dt);
+            camera = render3d_camera(dt);
+            render_composite(&game, time, flow_state == FLOW_MENU,
+                             scene, glow, glowShader, camera);
+        }
     }
 
     audio_shutdown();
@@ -358,5 +512,5 @@ int main(void) {
     UnloadShader(glowShader);
     render3d_unload_background();
     CloseWindow();
-    return 0;
+    return shot_rc;
 }

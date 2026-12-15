@@ -58,6 +58,16 @@ jobs:
           wait "$pid"
           echo "smoke run OK: game exited cleanly"
 
+      - name: Screenshot regression test (Linux)
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          # Deterministic scripted scenario -> PNG; compare against the
+          # checked-in reference (roadmap item 8). The diff pass is CPU-only.
+          TETRIS_SHOT=shot.png xvfb-run -a ./build/tetris
+          TETRIS_DIFF=tests/reference/screenshot.png,shot.png ./build/tetris
+
   sanitizers:
     name: ASan/UBSan (Linux)
     runs-on: ubuntu-latest
@@ -149,6 +159,12 @@ jobs:
           sleep 0.5
           xdotool key --window "$WIN" space
           wait "$pid"
+
+      - name: Run the scripted screenshot scenario (covers shot mode)
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          TETRIS_SHOT=shot.png xvfb-run -a ./build/tetris
 
       - name: Enforce per-module coverage minimums
         run: |
