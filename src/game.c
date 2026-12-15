@@ -238,6 +238,43 @@ void game_hard_drop(Game *g) {
     lock_piece(g);
 }
 
+#define SOFT_DROP_REPEAT 0.045f   // held soft-drop repeat interval (s)
+
+// One frame of drop inputs; see game.h for the policy rationale (hard drop
+// priority + one lock per frame). The policy lives here rather than in the
+// input layer so it is unit-testable without a window.
+bool game_drop_inputs(Game *g, bool soft_held, bool soft_pressed,
+                      bool hard_pressed, float *soft_timer, float dt) {
+    if (g->paused || g->game_over) return false;
+
+    bool locked = false;
+    if (hard_pressed) {
+        int before = g->lock_serial;
+        game_hard_drop(g);
+        locked = (g->lock_serial != before);
+    }
+
+    if (!soft_held) {
+        *soft_timer = 0.0f;
+        return locked;
+    }
+    if (locked) return true;    // hard drop already locked this frame
+
+    // Soft drop: immediate on press, then repeats while held (not edge-only).
+    int before = g->lock_serial;
+    if (soft_pressed) {
+        game_soft_drop(g);
+        *soft_timer = SOFT_DROP_REPEAT;
+    } else {
+        *soft_timer -= dt;
+        if (*soft_timer <= 0.0f) {
+            game_soft_drop(g);
+            *soft_timer = SOFT_DROP_REPEAT;
+        }
+    }
+    return g->lock_serial != before;
+}
+
 bool game_hold(Game *g) {
     if (g->game_over || g->paused || g->hold_used) return false;
     if (g->hold_piece < 0) {

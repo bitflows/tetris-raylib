@@ -404,6 +404,73 @@ static void test_fuzz_invariants(void) {
     printf("  fuzz: %d locks over %d games, %d violations\n", locks, games + 1, violations);
 }
 
+// Review #4 (Medium): a soft drop locking a grounded piece could be followed
+// by a hard drop locking the freshly spawned piece in the same frame -- two
+// locks, but the main loop consumes only the last lock's effects. The policy
+// now lives in game_drop_inputs(): hard drop has priority, and a lock stops
+// further drop processing for the frame.
+static void test_drop_inputs_same_frame(void) {
+    Game g;
+    float timer;
+    int before;
+    bool locked;
+
+    // Ground every spawned piece: fill rows 1..bottom except column 0 (the
+    // hole keeps no row full, so locks cannot clear lines). Pieces spawn with
+    // cells in row 1, so each one rests on the filled rows.
+    #define FILL_GROUND() \
+        do { \
+            for (int r = 1; r < BOARD_HEIGHT; r++) \
+                for (int c = 1; c < BOARD_WIDTH; c++) \
+                    g.cells[r][c] = 1; \
+        } while (0)
+
+    // Case 1: both inputs on a grounded piece -> exactly one lock (hard drop
+    // wins; the soft drop is skipped). Before the fix this locked twice.
+    game_init(&g, 42);
+    FILL_GROUND();
+    timer = 0.0f;
+    before = g.lock_serial;
+    locked = game_drop_inputs(&g, true, true, true, &timer, 0.016f);
+    CHECK(locked == true);
+    CHECK(g.lock_serial == before + 1);
+
+    // Case 2: soft drop alone on a grounded piece locks exactly once.
+    game_init(&g, 42);
+    FILL_GROUND();
+    timer = 0.0f;
+    before = g.lock_serial;
+    locked = game_drop_inputs(&g, true, true, false, &timer, 0.016f);
+    CHECK(locked == true);
+    CHECK(g.lock_serial == before + 1);
+
+    // Case 3: hard drop alone on an empty board falls to the floor and locks.
+    game_init(&g, 42);
+    timer = 0.0f;
+    before = g.lock_serial;
+    locked = game_drop_inputs(&g, false, false, true, &timer, 0.016f);
+    CHECK(locked == true);
+    CHECK(g.lock_serial == before + 1);
+
+    // Case 4: held soft drop fires on the countdown and re-arms the repeat.
+    game_init(&g, 42);
+    timer = 0.0f;
+    before = g.lock_serial;
+    locked = game_drop_inputs(&g, true, false, false, &timer, 0.05f);
+    CHECK(locked == false);              // piece only moved one cell
+    CHECK(g.lock_serial == before);
+    CHECK(timer > 0.0f);                 // re-armed for the next interval
+
+    // Case 5: game over swallows drop inputs entirely.
+    g.game_over = true;
+    before = g.lock_serial;
+    locked = game_drop_inputs(&g, true, true, true, &timer, 0.016f);
+    CHECK(locked == false);
+    CHECK(g.lock_serial == before);
+
+    #undef FILL_GROUND
+}
+
 int main(void) {
     printf("Running game-logic tests...\n");
     test_piece_shapes();
@@ -425,6 +492,7 @@ int main(void) {
     test_gravity_timing();
     test_gravity_large_dt_steps_multiple_rows();
     test_soft_drop_scores_and_locks();
+    test_drop_inputs_same_frame();
     test_game_over_transition();
     test_tetromino_cells_match_matrix();
     test_drop_distance_rests_on_floor();
