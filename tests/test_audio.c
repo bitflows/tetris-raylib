@@ -18,17 +18,58 @@ static int g_failed = 0;
         } \
     } while (0)
 
+// Roadmap item 6: exercise the synthesis code directly, with no audio device.
+// audio_song_stats() runs the exact synth_song() path audio_init() uses and
+// reports the song's properties, so song length, the soft-clip ceiling and the
+// loop fade are all verified headlessly (this is the coverage the lifecycle
+// smoke alone could not give).
+static void test_song_synthesis(void) {
+    int frames = 0;
+    float peak = 0.0f, tail = 0.0f, last = 0.0f;
+    CHECK(audio_song_stats(&frames, &peak, &tail, &last) == true);
+
+    // Song length: derived from the melody data (~20.5 s at 22050 Hz). Range
+    // rather than an exact constant -- the length is a float product and the
+    // last ulp can differ across compilers; the exact value is pinned by the
+    // device-present consistency check below (stream frames == synth frames).
+    CHECK(frames >= 19 * 22050 && frames <= 22 * 22050);
+
+    // Determinism: synthesizing twice yields the same length (drum noise
+    // varies with rand(), the arrangement structure must not).
+    int frames2 = 0;
+    CHECK(audio_song_stats(&frames2, NULL, NULL, NULL) == true);
+    CHECK(frames2 == frames);
+
+    // No clipping: the soft clip holds every sample within [-1, 1], and the
+    // mix is loud enough to be audible (peak well above silence).
+    CHECK(peak <= 1.0f);
+    CHECK(peak > 0.5f);
+
+    // Loop fade: the final fade-out window is much quieter than the song's
+    // peak, and the very last sample has faded to (near) silence so the loop
+    // seam never clicks.
+    CHECK(tail < peak * 0.5f);
+    CHECK(last < 0.02f);
+}
+
 int main(void) {
     printf("Running audio tests...\n");
+    test_song_synthesis();
+
     audio_init();
 
-    // Device present -> the song must really synthesize; no device -> the
-    // degraded path must load nothing. Accepting 0 frames unconditionally
-    // would let a silent synthesis failure pass (review #4 coverage note).
+    // Device present -> the loaded stream must carry exactly the synthesized
+    // song; no device -> the degraded path must load nothing. Accepting any
+    // positive count would let a truncated stream pass (review #4 note).
     bool ready = audio_device_ready();
     int frames = audio_music_frames();
-    if (ready) CHECK(frames > 10000);
-    else       CHECK(frames == 0);
+    if (ready) {
+        int synth = 0;
+        CHECK(audio_song_stats(&synth, NULL, NULL, NULL) == true);
+        CHECK(frames == synth);
+    } else {
+        CHECK(frames == 0);
+    }
 
     // Every entry point must be safe in both states (no NULL derefs).
     audio_move();

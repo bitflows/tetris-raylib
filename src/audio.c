@@ -281,15 +281,21 @@ static void mix_hat(float *buf, int n, int start) {
     }
 }
 
-static Music synth_music(void) {
-    // Song length follows the melody data -- no magic constant to desync.
+// Song length in samples, derived from the melody data -- no magic constant
+// to desync. Exposed through audio_song_stats() for the tests.
+static int song_length(void) {
     float total_beats = 0.0f;
     for (int i = 0; i < SONG_NOTES; i++) total_beats += SONG[i].beats;
-    int n = (int)(total_beats * BEAT_SEC * SR);
-    float *buf = (float *)malloc((size_t)n * sizeof(float));
-    if (!buf) return (Music){ 0 };
-    memset(buf, 0, (size_t)n * sizeof(float));
+    return (int)(total_beats * BEAT_SEC * SR);
+}
 
+// Pure synthesis: fills buf (n = song_length() samples) with the full
+// arrangement -- lead + bass + drums -- including the loop fade-in/out and
+// the soft clip, so every value is within [-1, 1]. Device-free: the tests
+// exercise this exact code path without an audio device. Returns n, or 0 if
+// the malloc inside failed.
+static int synth_song(float *buf, int n) {
+    memset(buf, 0, (size_t)n * sizeof(float));
     // Lead: square wave with continuous phase, per-note attack/release.
     float beat = 0.0f;
     float phase = 0.0f;
@@ -314,6 +320,8 @@ static Music synth_music(void) {
 
     // Bass: alternating root/fifth sine eighths per bar chord.
     float bphase = 0.0f;
+    float total_beats = 0.0f;
+    for (int i = 0; i < SONG_NOTES; i++) total_beats += SONG[i].beats;
     int eighths = (int)(total_beats * 2.0f);
     for (int e = 0; e < eighths; e++) {
         int bar = (e / 8) % BARS;
@@ -342,18 +350,30 @@ static Music synth_music(void) {
         }
     }
 
-    short *pcm = pcm_alloc(n);
-    if (!pcm) { free(buf); return (Music){ 0 }; }
     // Fade the tail out over ~30 ms so the loop seam never clicks (the mix
     // ends mid-bass-note); a tiny fade-in guards the noise-driven hat onset.
+    // Then soft-clip into [-1, 1] so the int16 conversion never wraps.
     int fade_out = (int)(0.03f * SR);
     int fade_in = SR / 3000;   // ~0.3 ms
     for (int i = 0; i < n; i++) {
         float v = buf[i];
         if (i < fade_in) v *= (float)i / (float)fade_in;
         if (i >= n - fade_out) v *= (float)(n - i) / (float)fade_out;
-        pcm[i] = (short)(soft_clip(v) * 32767.0f);
+        buf[i] = soft_clip(v);
     }
+    return n;
+}
+
+static Music synth_music(void) {
+    int n = song_length();
+    float *buf = (float *)malloc((size_t)n * sizeof(float));
+    if (!buf) return (Music){ 0 };
+    if (synth_song(buf, n) == 0) { free(buf); return (Music){ 0 }; }
+
+    short *pcm = pcm_alloc(n);
+    if (!pcm) { free(buf); return (Music){ 0 }; }
+    for (int i = 0; i < n; i++)
+        pcm[i] = (short)(buf[i] * 32767.0f);
     free(buf);
 
     free(music_wav);
@@ -409,6 +429,35 @@ int audio_music_frames(void) {
 // would mean synthesis silently failed).
 bool audio_device_ready(void) {
     return ready;
+}
+
+// Test seam (roadmap item 6): synthesize the song directly -- no audio device
+// needed, same code path audio_init() uses -- and report its properties:
+//   frames      sample count (derived from the melody data)
+//   peak        max |sample| over the whole song (soft clip keeps it <= 1)
+//   tail_peak   max |sample| over the final fade-out window (~30 ms): the
+//               loop-seam fade must bring it well below the song's peak
+//   last_sample |final sample|: the fade must complete to (near) silence
+// Returns false only if the synthesis malloc failed.
+bool audio_song_stats(int *frames, float *peak, float *tail_peak, float *last_sample) {
+    int n = song_length();
+    float *buf = (float *)malloc((size_t)n * sizeof(float));
+    if (!buf) return false;
+    if (synth_song(buf, n) == 0) { free(buf); return false; }
+    int fade_out = (int)(0.03f * SR);
+    float pk = 0.0f, tail = 0.0f, lastv = 0.0f;
+    for (int i = 0; i < n; i++) {
+        float a = fabsf(buf[i]);
+        if (a > pk) pk = a;
+        if (i >= n - fade_out && a > tail) tail = a;
+    }
+    lastv = fabsf(buf[n - 1]);
+    free(buf);
+    if (frames) *frames = n;
+    if (peak) *peak = pk;
+    if (tail_peak) *tail_peak = tail;
+    if (last_sample) *last_sample = lastv;
+    return true;
 }
 
 void audio_shutdown(void) {
