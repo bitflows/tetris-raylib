@@ -19,7 +19,7 @@ bool game_is_valid_position(const Game *g, TetrominoType t, int rot, int x, int 
         int by = y + cells[k * 2];
         int bx = x + cells[k * 2 + 1];
         if (bx < 0 || bx >= BOARD_WIDTH) return false;   // side walls
-        if (by >= BOARD_HEIGHT) return false;            // floor
+        if (by >= BOARD_ROWS) return false;              // floor
         if (by >= 0 && g->cells[by][bx]) return false;   // locked cells
     }
     return true;
@@ -73,12 +73,14 @@ static void consume_lock_reset(Game *g) {
 }
 
 int game_clear_lines(Game *g) {
-    // Pass 1: mark the full rows. Scanning bottom-up means the recorded rows
-    // are bottom-first, and we record their original (pre-shift) indices.
-    bool full[BOARD_HEIGHT];
+    // Pass 1: mark the full rows (hidden rows included -- a full row in the
+    // spawn buffer clears and shifts the stack down like any other). Scanning
+    // bottom-up means the recorded rows are bottom-first, and we record their
+    // original (pre-shift) indices.
+    bool full[BOARD_ROWS];
     int rows[4];
     int cleared = 0;
-    for (int y = BOARD_HEIGHT - 1; y >= 0; y--) {
+    for (int y = BOARD_ROWS - 1; y >= 0; y--) {
         full[y] = true;
         for (int x = 0; x < BOARD_WIDTH; x++) {
             if (!g->cells[y][x]) { full[y] = false; break; }
@@ -91,8 +93,8 @@ int game_clear_lines(Game *g) {
     // Pass 2: compact once. Surviving rows fall down (order preserved) and the
     // vacated rows at the top are cleared. This also avoids the old O(rows^2)
     // memcpys and records each cleared row exactly once, in original coords.
-    int write = BOARD_HEIGHT - 1;
-    for (int y = BOARD_HEIGHT - 1; y >= 0; y--) {
+    int write = BOARD_ROWS - 1;
+    for (int y = BOARD_ROWS - 1; y >= 0; y--) {
         if (!full[y]) {
             if (write != y)
                 memcpy(g->cells[write], g->cells[y], sizeof(g->cells[y]));
@@ -163,23 +165,26 @@ static void lock_piece(Game *g) {
     g->last_lock_type = g->current;
     int box = tetromino_box_size(g->current);
     const int *m = tetromino_matrix(g->current, g->cur_rot);
-    bool above = false;
+    // Lock out (roadmap item 4): the piece locks entirely above the visible
+    // playfield -> game over. Cells inside the hidden rows are kept; cells
+    // above the board top are lost.
+    bool all_hidden = true;
     int lost = 0;
     for (int i = 0; i < box; i++) {
         for (int j = 0; j < box; j++) {
             if (m[i * box + j]) {
                 int bx = g->cur_x + j;
                 int by = g->cur_y + i;
-                if (bx >= 0 && bx < BOARD_WIDTH && by >= 0 && by < BOARD_HEIGHT)
+                if (by < 0) {
+                    lost++;
+                } else if (bx >= 0 && bx < BOARD_WIDTH && by < BOARD_ROWS) {
                     g->cells[by][bx] = (int)g->current + 1;
-                else if (by < 0) {
-                    above = true;   // locked above the visible board
-                    lost++;         // ... and its cell is lost
+                    if (by >= HIDDEN_ROWS) all_hidden = false;
                 }
             }
         }
     }
-    if (above) g->game_over = true;
+    if (all_hidden) g->game_over = true;
     g->last_lock_lost = lost;
     int cleared = game_clear_lines(g);
     g->lock_serial++;

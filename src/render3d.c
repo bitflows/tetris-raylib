@@ -75,8 +75,10 @@ static void rebuild_locked_mesh(const Game *g) {
     free_locked_mesh();
     locked_serial = g->lock_serial;
 
+    // Only the visible playfield is drawn: rows above it (the hidden spawn
+    // buffer) have no on-screen position.
     int count = 0;
-    for (int r = 0; r < BOARD_HEIGHT; r++)
+    for (int r = HIDDEN_ROWS; r < BOARD_ROWS; r++)
         for (int c = 0; c < BOARD_WIDTH; c++)
             if (g->cells[r][c] > 0) count++;
     if (count == 0) return;
@@ -101,11 +103,11 @@ static void rebuild_locked_mesh(const Game *g) {
     }
 
     int voff = 0, ioff = 0;
-    for (int r = 0; r < BOARD_HEIGHT; r++)
+    for (int r = HIDDEN_ROWS; r < BOARD_ROWS; r++)
         for (int c = 0; c < BOARD_WIDTH; c++) {
             int v = g->cells[r][c];
             if (v <= 0) continue;
-            Vector3 center = cell_center(c, r);
+            Vector3 center = cell_center(c, r - HIDDEN_ROWS);
             Color pc = PIECE_COLORS[v - 1];
             for (int k = 0; k < 24; k++) {
                 pos[(voff + k) * 3 + 0] = tmpl.vertices[k * 3 + 0] + center.x;
@@ -237,11 +239,11 @@ static void draw_locked(const Game *g) {
     if (locked_mesh_loaded)
         DrawMesh(locked_mesh, locked_material, MatrixIdentity());
     // Edge wireframes stay immediate (cheap, and keep the current block look).
-    for (int row = 0; row < BOARD_HEIGHT; row++)
+    for (int row = HIDDEN_ROWS; row < BOARD_ROWS; row++)
         for (int col = 0; col < BOARD_WIDTH; col++) {
             int v = g->cells[row][col];
             if (v > 0)
-                DrawCubeWires(cell_center(col, row), CUBE_SIZE, CUBE_SIZE, CUBE_SIZE,
+                DrawCubeWires(cell_center(col, row - HIDDEN_ROWS), CUBE_SIZE, CUBE_SIZE, CUBE_SIZE,
                               brighten(PIECE_COLORS[v - 1], 0.45f));
         }
 }
@@ -253,8 +255,10 @@ static void draw_piece_solid(TetrominoType type, int rot, int x, int y, Color co
         for (int j = 0; j < box; j++)
             if (m[i * box + j]) {
                 int col = x + j, row = y + i;
-                if (col >= 0 && col < BOARD_WIDTH && row >= 0 && row < BOARD_HEIGHT)
-                    draw_block(cell_center(col, row), color);
+                // Hidden spawn-buffer rows have no on-screen position: the
+                // piece becomes visible as it drops into the field.
+                if (col >= 0 && col < BOARD_WIDTH && row >= HIDDEN_ROWS && row < BOARD_ROWS)
+                    draw_block(cell_center(col, row - HIDDEN_ROWS), color);
             }
 }
 
@@ -270,8 +274,8 @@ static void draw_ghost(const Game *g) {
         for (int j = 0; j < box; j++)
             if (m[i * box + j]) {
                 int col = g->cur_x + j, row = gy + i;
-                if (col >= 0 && col < BOARD_WIDTH && row >= 0 && row < BOARD_HEIGHT)
-                    DrawCubeWires(cell_center(col, row), CUBE_SIZE, CUBE_SIZE, CUBE_SIZE, c);
+                if (col >= 0 && col < BOARD_WIDTH && row >= HIDDEN_ROWS && row < BOARD_ROWS)
+                    DrawCubeWires(cell_center(col, row - HIDDEN_ROWS), CUBE_SIZE, CUBE_SIZE, CUBE_SIZE, c);
             }
 }
 
@@ -323,11 +327,14 @@ static Particle *spawn_particle(void) {
 }
 
 void render3d_emit_line_burst(int row, Color color) {
-    if (row < 0 || row >= BOARD_HEIGHT) return;
+    // `row` is an absolute board row (hidden rows first); only visible rows
+    // have a particle position.
+    int display = row - HIDDEN_ROWS;
+    if (display < 0 || display >= BOARD_HEIGHT) return;
     for (int i = 0; i < 26; i++) {
         Particle *p = spawn_particle();
         p->active = true;
-        p->pos = cell_center(GetRandomValue(0, BOARD_WIDTH - 1), row);
+        p->pos = cell_center(GetRandomValue(0, BOARD_WIDTH - 1), display);
         p->vel = (Vector3){
             (float)GetRandomValue(-30, 30) / 10.0f,
             (float)GetRandomValue(10, 70) / 10.0f,

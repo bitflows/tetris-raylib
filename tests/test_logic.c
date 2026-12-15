@@ -50,22 +50,22 @@ static void test_seven_bag(void) {
 static void test_line_clear_single(void) {
     Game g;
     game_init(&g, 1u);
-    for (int x = 0; x < BOARD_WIDTH; x++) g.cells[BOARD_HEIGHT - 1][x] = 1;
+    for (int x = 0; x < BOARD_WIDTH; x++) g.cells[BOARD_ROWS - 1][x] = 1;
     int cleared = game_clear_lines(&g);
     CHECK(cleared == 1);
     bool empty = true;
-    for (int x = 0; x < BOARD_WIDTH; x++) if (g.cells[BOARD_HEIGHT - 1][x]) empty = false;
+    for (int x = 0; x < BOARD_WIDTH; x++) if (g.cells[BOARD_ROWS - 1][x]) empty = false;
     CHECK(empty);
 }
 
 static void test_line_clear_shifts_rows_down(void) {
     Game g;
     game_init(&g, 1u);
-    g.cells[BOARD_HEIGHT - 2][3] = 7; // marker in the row above the bottom
-    for (int x = 0; x < BOARD_WIDTH; x++) g.cells[BOARD_HEIGHT - 1][x] = 1;
+    g.cells[BOARD_ROWS - 2][3] = 7; // marker in the row above the bottom
+    for (int x = 0; x < BOARD_WIDTH; x++) g.cells[BOARD_ROWS - 1][x] = 1;
     int cleared = game_clear_lines(&g);
     CHECK(cleared == 1);
-    CHECK(g.cells[BOARD_HEIGHT - 1][3] == 7); // marker shifted down one row
+    CHECK(g.cells[BOARD_ROWS - 1][3] == 7); // marker shifted down one row
 }
 
 static void test_hard_drop_locks_and_scores(void) {
@@ -74,7 +74,7 @@ static void test_hard_drop_locks_and_scores(void) {
     int score0 = g.score;
     game_hard_drop(&g);
     int filled = 0;
-    for (int y = 0; y < BOARD_HEIGHT; y++)
+    for (int y = 0; y < BOARD_ROWS; y++)
         for (int x = 0; x < BOARD_WIDTH; x++)
             if (g.cells[y][x]) filled++;
     CHECK(filled == 4);        // one tetromino contributes 4 cells
@@ -99,11 +99,11 @@ static void test_clear_records_event(void) {
     Game g;
     game_init(&g, 1u);
     CHECK(g.lock_serial == 0);
-    for (int x = 0; x < BOARD_WIDTH; x++) g.cells[BOARD_HEIGHT - 1][x] = 1;
+    for (int x = 0; x < BOARD_WIDTH; x++) g.cells[BOARD_ROWS - 1][x] = 1;
     int cleared = game_clear_lines(&g);
     CHECK(cleared == 1);
     CHECK(g.last_cleared == 1);
-    CHECK(g.last_clear_rows[0] == BOARD_HEIGHT - 1);
+    CHECK(g.last_clear_rows[0] == BOARD_ROWS - 1);
 }
 
 static void test_lock_increments_serial(void) {
@@ -150,18 +150,18 @@ static void test_multi_line_clear_records_original_rows(void) {
     Game g;
     game_init(&g, 1u);
     // Fill the bottom three rows -> a triple clear.
-    for (int y = BOARD_HEIGHT - 3; y < BOARD_HEIGHT; y++)
+    for (int y = BOARD_ROWS - 3; y < BOARD_ROWS; y++)
         for (int x = 0; x < BOARD_WIDTH; x++)
             g.cells[y][x] = 1;
     int cleared = game_clear_lines(&g);
     CHECK(cleared == 3);
     CHECK(g.last_cleared == 3);
     // Rows must be recorded bottom-first, in their original positions.
-    CHECK(g.last_clear_rows[0] == BOARD_HEIGHT - 1);
-    CHECK(g.last_clear_rows[1] == BOARD_HEIGHT - 2);
-    CHECK(g.last_clear_rows[2] == BOARD_HEIGHT - 3);
+    CHECK(g.last_clear_rows[0] == BOARD_ROWS - 1);
+    CHECK(g.last_clear_rows[1] == BOARD_ROWS - 2);
+    CHECK(g.last_clear_rows[2] == BOARD_ROWS - 3);
     bool empty = true;
-    for (int y = 0; y < BOARD_HEIGHT; y++)
+    for (int y = 0; y < BOARD_ROWS; y++)
         for (int x = 0; x < BOARD_WIDTH; x++)
             if (g.cells[y][x]) empty = false;
     CHECK(empty);
@@ -170,26 +170,26 @@ static void test_multi_line_clear_records_original_rows(void) {
 static void test_tetris_clears_four_rows(void) {
     Game g;
     game_init(&g, 1u);
-    for (int y = BOARD_HEIGHT - 4; y < BOARD_HEIGHT; y++)
+    for (int y = BOARD_ROWS - 4; y < BOARD_ROWS; y++)
         for (int x = 0; x < BOARD_WIDTH; x++)
             g.cells[y][x] = 2;
     int cleared = game_clear_lines(&g);
     CHECK(cleared == 4);
-    CHECK(g.last_clear_rows[0] == BOARD_HEIGHT - 1);
-    CHECK(g.last_clear_rows[1] == BOARD_HEIGHT - 2);
-    CHECK(g.last_clear_rows[2] == BOARD_HEIGHT - 3);
-    CHECK(g.last_clear_rows[3] == BOARD_HEIGHT - 4);
+    CHECK(g.last_clear_rows[0] == BOARD_ROWS - 1);
+    CHECK(g.last_clear_rows[1] == BOARD_ROWS - 2);
+    CHECK(g.last_clear_rows[2] == BOARD_ROWS - 3);
+    CHECK(g.last_clear_rows[3] == BOARD_ROWS - 4);
 }
 
 static void test_apply_score_clamps_large_clears(void) {
     Game g;
     game_init(&g, 1u);
-    for (int y = 0; y < BOARD_HEIGHT; y++)
+    for (int y = 0; y < BOARD_ROWS; y++)
         for (int x = 0; x < BOARD_WIDTH; x++)
             g.cells[y][x] = 1;
     g.score = 0;
     int level0 = g.level;
-    game_hard_drop(&g);                 // locks into a full board -> 20-row clear
+    game_hard_drop(&g);                 // locks into a full board -> 22-row clear
     CHECK(g.score == 800 * level0);     // clamped to the 4-line score, no OOB read
 }
 
@@ -197,12 +197,28 @@ static void test_lock_above_board_tops_out(void) {
     Game g;
     game_init(&g, 1u);
     g.current = TETROMINO_T;
-    // Fill row 1 so a T-piece sitting one row above the board cannot fall and
-    // locks with a cell above the board -> lock out (game over).
+    // Fill row 1 (inside the hidden buffer) so a T-piece sitting one row above
+    // the board cannot fall and locks entirely above the visible field ->
+    // lock out (game over).
     for (int x = 0; x < BOARD_WIDTH; x++) g.cells[1][x] = 1;
     g.cur_y = -1;
     CHECK(game_is_valid_position(&g, TETROMINO_T, 0, g.cur_x, -1) == true);
     game_hard_drop(&g);
+    CHECK(g.game_over == true);
+}
+
+// Roadmap item 4: pieces spawn inside the hidden rows above the visible
+// field. Locking there (lock out) ends the game, and the spawn position is
+// valid on a fresh board.
+static void test_lock_out_tops_out(void) {
+    Game g;
+    game_init(&g, 1u);
+    // Fill the first visible row (with a hole so nothing clears): the spawned
+    // piece is grounded inside the hidden rows.
+    for (int x = 1; x < BOARD_WIDTH; x++) g.cells[HIDDEN_ROWS][x] = 1;
+    CHECK(g.cur_y == 0);                // spawn happens above the visible field
+    CHECK(game_is_valid_position(&g, g.current, g.cur_rot, g.cur_x, g.cur_y));
+    game_hard_drop(&g);                 // locks entirely in the hidden rows
     CHECK(g.game_over == true);
 }
 
@@ -211,7 +227,7 @@ static void test_rotation_floor_kick(void) {
     game_init(&g, 1u);
     g.current = TETROMINO_T;
     g.cur_rot = 0;
-    g.cur_y = BOARD_HEIGHT - 2;   // T's bottom row rests on the floor (row 19)
+    g.cur_y = BOARD_ROWS - 2;   // T's bottom row rests on the floor (row 21)
     CHECK(game_is_valid_position(&g, TETROMINO_T, 0, g.cur_x, g.cur_y) == true);
     CHECK(game_rotate_cw(&g) == true);   // in-place rot1 hits the floor; kicks up
     CHECK(g.cur_rot == 1);
@@ -243,7 +259,7 @@ static void test_kicks_cover_empty_board(void) {
             for (int d = 0; d < 2; d++) {
                 int to = (from + (d == 0 ? 1 : ROTATION_COUNT - 1)) % ROTATION_COUNT;
                 for (int x = -4; x <= BOARD_WIDTH + 3; x++) {
-                    for (int y = -5; y < BOARD_HEIGHT; y++) {
+                    for (int y = -5; y < BOARD_ROWS; y++) {
                         if (!game_is_valid_position(&empty, (TetrominoType)t, from, x, y))
                             continue;
                         if (game_is_valid_position(&empty, (TetrominoType)t, to, x, y))
@@ -369,11 +385,11 @@ static void test_soft_drop_scores_and_locks(void) {
     CHECK(g.score == score0 + 1);      // soft drop awards 1 point per row
     // Soft-drop to the floor. With the lock delay (roadmap item 2) the piece
     // stays grounded instead of locking on the last soft drop.
-    for (int i = 0; i < BOARD_HEIGHT; i++) game_soft_drop(&g);
+    for (int i = 0; i < BOARD_ROWS; i++) game_soft_drop(&g);
     CHECK(g.lock_serial == 0);         // grounded, waiting out the delay
     game_update(&g, LOCK_DELAY);       // delay expires -> lock
     int filled = 0;
-    for (int y = 0; y < BOARD_HEIGHT; y++)
+    for (int y = 0; y < BOARD_ROWS; y++)
         for (int x = 0; x < BOARD_WIDTH; x++)
             if (g.cells[y][x]) filled++;
     CHECK(filled == 4);                // the locked piece left 4 cells behind
@@ -482,7 +498,7 @@ static void test_drop_distance_rests_on_floor(void) {
     game_init(&g, 1u);
     int y0 = g.cur_y;
     int dist = game_drop_distance(&g);
-    CHECK(dist >= 0 && dist < BOARD_HEIGHT);
+    CHECK(dist >= 0 && dist < BOARD_ROWS);
     g.cur_y = y0 + dist;
     // After dropping, the position is valid and one more row down is blocked.
     CHECK(game_is_valid_position(&g, g.current, g.cur_rot, g.cur_x, g.cur_y) == true);
@@ -491,7 +507,7 @@ static void test_drop_distance_rests_on_floor(void) {
 
 static int count_filled(const Game *g) {
     int n = 0;
-    for (int y = 0; y < BOARD_HEIGHT; y++)
+    for (int y = 0; y < BOARD_ROWS; y++)
         for (int x = 0; x < BOARD_WIDTH; x++)
             if (g->cells[y][x]) n++;
     return n;
@@ -534,7 +550,7 @@ static void test_fuzz_invariants(void) {
         if ((r >> 4) & 1) game_hold(&g);
 
         // Cell values stay in range [0, TETROMINO_COUNT].
-        for (int y = 0; y < BOARD_HEIGHT; y++)
+        for (int y = 0; y < BOARD_ROWS; y++)
             for (int x = 0; x < BOARD_WIDTH; x++) {
                 int v = g.cells[y][x];
                 if (v < 0 || v > TETROMINO_COUNT) violations++;
@@ -554,7 +570,7 @@ static void test_fuzz_invariants(void) {
             if (g.last_cleared > 0) {
                 for (int i = 0; i < g.last_cleared && i < 4; i++) {
                     int row = g.last_clear_rows[i];
-                    if (row < 0 || row >= BOARD_HEIGHT) violations++;
+                    if (row < 0 || row >= BOARD_ROWS) violations++;
                     for (int j = i + 1; j < g.last_cleared && j < 4; j++)
                         if (g.last_clear_rows[j] == row) violations++;  // distinct
                 }
@@ -587,10 +603,10 @@ static void test_drop_inputs_same_frame(void) {
 
     // Ground every spawned piece: fill rows 1..bottom except column 0 (the
     // hole keeps no row full, so locks cannot clear lines). Pieces spawn with
-    // cells in row 1, so each one rests on the filled rows.
+    // cells in rows 0-1, so each one rests on the filled rows.
     #define FILL_GROUND() \
         do { \
-            for (int r = 1; r < BOARD_HEIGHT; r++) \
+            for (int r = 1; r < BOARD_ROWS; r++) \
                 for (int c = 1; c < BOARD_WIDTH; c++) \
                     g.cells[r][c] = 1; \
         } while (0)
@@ -660,6 +676,7 @@ int main(void) {
     test_tetris_clears_four_rows();
     test_apply_score_clamps_large_clears();
     test_lock_above_board_tops_out();
+    test_lock_out_tops_out();
     test_rotation_floor_kick();
     test_rotation_wall_kick();
     test_kick_table_structure();

@@ -5,7 +5,15 @@
 #include "tetromino.h"
 
 #define BOARD_WIDTH  10
-#define BOARD_HEIGHT 20
+#define BOARD_HEIGHT 20                    // visible rows
+#define HIDDEN_ROWS  2                     // buffer rows above the visible field
+#define BOARD_ROWS (BOARD_HEIGHT + HIDDEN_ROWS)   // total grid height
+
+// Pieces spawn inside the hidden rows (above the visible field) and drop into
+// view; a piece that locks entirely above the visible field is a lock out
+// (game over), and a blocked spawn position ends the game too (roadmap
+// item 4). Row indices below are absolute: 0..HIDDEN_ROWS-1 hidden,
+// HIDDEN_ROWS..BOARD_ROWS-1 visible.
 
 // Lock delay (roadmap item 2): a piece that cannot fall does not lock
 // immediately -- it gets LOCK_DELAY seconds on the ground to slide or rotate
@@ -16,8 +24,10 @@
 #define MAX_LOCK_RESETS  15
 
 typedef struct {
-    // Grid. 0 = empty, otherwise the tetromino type + 1 (used for coloring).
-    int cells[BOARD_HEIGHT][BOARD_WIDTH];
+    // Grid, hidden rows first. 0 = empty, otherwise the tetromino type + 1
+    // (used for coloring). Rows HIDDEN_ROWS..BOARD_ROWS-1 are the visible
+    // playfield; rows 0..HIDDEN_ROWS-1 are the spawn buffer above it.
+    int cells[BOARD_ROWS][BOARD_WIDTH];
 
     TetrominoType current;   // piece currently falling
     TetrominoType next;      // preview of the following piece
