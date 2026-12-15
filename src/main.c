@@ -246,6 +246,11 @@ int main(void) {
     flow_shift_init(&left_shift);
     flow_shift_init(&right_shift);
     glow_off = (getenv("NOGLOW") != NULL);   // hoisted: was re-read every frame
+    // Optional graceful self-exit for smoke tests / coverage runs: close the
+    // window after N seconds. A clean exit also flushes gcov coverage data
+    // (a killed process would not).
+    const char *exit_after = getenv("TETRIS_EXIT_AFTER");
+    float exit_at = exit_after ? (float)atof(exit_after) : 0.0f;
 
     // Post-processing: render the scene full-res, blur a quarter-res copy of it,
     // then composite the scene with the glow additively.
@@ -262,6 +267,7 @@ int main(void) {
         float dt = GetFrameTime();
         if (dt > 0.1f) dt = 0.1f;   // clamp after alt-tab / lag spikes
         float time = (float)GetTime();   // explicit: GetTime() returns double (MSVC C4244)
+        if (exit_at > 0.0f && time >= exit_at) break;
         audio_update();
 
         handle_input(&game, dt);

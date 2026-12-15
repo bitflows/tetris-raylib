@@ -22,7 +22,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libx11-dev libxinerama-dev libxcursor-dev \
-            libxrandr-dev libxi-dev libxext-dev libxfixes-dev libgl1-mesa-dev xvfb
+            libxrandr-dev libxi-dev libxext-dev libxfixes-dev libgl1-mesa-dev xvfb xdotool
 
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTETRIS_WERROR=ON
@@ -40,17 +40,23 @@ jobs:
 
       - name: Smoke-run under virtual display (Linux)
         if: runner.os == 'Linux'
+        env:
+          TETRIS_EXIT_AFTER: "4"
+          LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           xvfb-run -a ./build/tetris &
           pid=$!
-          sleep 4
-          if kill -0 "$pid" 2>/dev/null; then
-            kill "$pid"
-            echo "smoke run OK: game stayed alive for 4s"
-          else
-            echo "game exited early"
-            exit 1
-          fi
+          sleep 1.5
+          WIN=$(xdotool search --name "Tetris 3D" | head -1)
+          xdotool windowfocus --sync "$WIN"
+          xdotool key --window "$WIN" m Return
+          sleep 0.5
+          xdotool key --window "$WIN" Left Up space
+          # The game closes itself after 4 s (TETRIS_EXIT_AFTER) and exercises
+          # the input paths above. A crash fails via wait's exit code; a hang
+          # fails via the job timeout.
+          wait "$pid"
+          echo "smoke run OK: game exited cleanly"
 
   sanitizers:
     name: ASan/UBSan (Linux)
@@ -62,7 +68,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libx11-dev libxinerama-dev libxcursor-dev \
-            libxrandr-dev libxi-dev libxext-dev libxfixes-dev libgl1-mesa-dev xvfb
+            libxrandr-dev libxi-dev libxext-dev libxfixes-dev libgl1-mesa-dev xvfb xdotool
 
       - name: Configure with sanitizers
         run: >
@@ -88,15 +94,64 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=0
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          TETRIS_EXIT_AFTER: "4"
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           xvfb-run -a ./build/tetris &
           pid=$!
-          sleep 4
-          if kill -0 "$pid" 2>/dev/null; then
-            kill "$pid"
-            echo "ASan smoke run OK: game stayed alive for 4s"
-          else
-            echo "game exited early"
-            exit 1
-          fi
+          sleep 1.5
+          WIN=$(xdotool search --name "Tetris 3D" | head -1)
+          xdotool windowfocus --sync "$WIN"
+          xdotool key --window "$WIN" m Return
+          sleep 0.5
+          xdotool key --window "$WIN" Left Up space
+          wait "$pid"
+          echo "ASan smoke run OK: game exited cleanly under sanitizers"
+
+  coverage:
+    name: Coverage (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxinerama-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libxext-dev libxfixes-dev libgl1-mesa-dev xvfb xdotool lcov
+
+      - name: Configure with coverage instrumentation
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_FLAGS="--coverage -O0 -g"
+          -DTETRIS_WERROR=ON
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Run tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Smoke-run the game (covers main.c / render3d.c paths)
+        env:
+          TETRIS_EXIT_AFTER: "5"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          xvfb-run -a ./build/tetris &
+          pid=$!
+          sleep 1.5
+          WIN=$(xdotool search --name "Tetris 3D" | head -1)
+          xdotool windowfocus --sync "$WIN"
+          xdotool key --window "$WIN" m Return
+          sleep 0.5
+          xdotool key --window "$WIN" Left Right Up z space c p p
+          sleep 0.5
+          xdotool key --window "$WIN" space
+          wait "$pid"
+
+      - name: Enforce per-module coverage minimums
+        run: |
+          lcov --capture --directory build --output-file coverage.info \
+            --ignore-errors gcov,unused,negative,inconsistent
+          python3 tools/check_coverage.py coverage.info
