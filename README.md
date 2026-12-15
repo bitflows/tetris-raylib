@@ -6,15 +6,19 @@ The gameplay is a classic 10×20 grid; the "3D" is in the presentation — a per
 
 ## Features
 
-- Classic 10×20 Tetris with the seven tetrominoes
+- Classic 10×20 visible grid with two hidden buffer rows above it (pieces
+  spawn above the field and drop into view; guideline-style block-out /
+  lock-out game over)
 - Title screen and pause/game-over states
-- Rotation with simple wall kicks
+- Rotation with full SRS wall kicks, including the separate I-piece kick table
+- 0.5 s lock delay on the ground with a capped number of move/rotate resets
 - **7-bag randomizer** (fair piece distribution)
 - Gravity that speeds up as levels rise, soft/hard drop, lock & line-clear with row shifting
 - Standard scoring (100 / 300 / 500 / 800 × level) and level progression
 - **Hold piece** (`C`/`Shift`, one hold per piece) with a dimmed "spent" state
 - Persistent high-score table (top 5) in the user config directory, shown on
-  the title screen and the game-over screen
+  the title screen; the game-over screen reports NEW BEST! for first place
+  and TOP 5! for other placements (and flags an unwritable config dir)
 - 3D playfield: tray, colored cubes, ghost piece, next-piece preview
 - Particle bursts, camera shake, and a screen flash on line clears
 - Procedurally synthesized sound effects and a full ~20 s Korobeiniki music
@@ -22,7 +26,7 @@ The gameplay is a classic 10×20 grid; the "3D" is in the presentation — a per
   generated at startup (`M` toggles music)
 - Horizontal auto-shift (DAS/ARR) for responsive movement
 - Pause and game-over/restart
-- Unit tests for the platform-independent game logic
+- Unit tests for the game logic, scores, audio synthesis and flow rules
 
 ## Controls
 
@@ -68,25 +72,57 @@ The game executable is `build/tetris` on Linux, and `build/tetris.exe` (or `buil
 
 ## Tests
 
-The game logic is platform-independent and covered by unit tests:
+The game logic is platform-independent and covered by unit tests; scores,
+audio synthesis and the flow/pause/music rules have their own headless
+suites. Run them all with:
 
 ```sh
-./build/test_logic      # or: ctest --test-dir build --output-on-failure
+ctest --test-dir build --output-on-failure
 ```
+
+CI additionally enforces two presentation-level gates:
+
+- **Coverage**: a `--coverage` build runs the suites plus a scripted game
+  session; `tools/check_coverage.py` fails the build if any module drops
+  below its line-coverage minimum.
+- **Screenshot regression**: a deterministic in-game scenario (`TETRIS_SHOT`)
+  renders under Xvfb and the frame is compared against
+  `tests/reference/screenshot.png` (`TETRIS_DIFF`). Regenerate the reference
+  after an intentional rendering change with:
+  ```sh
+  TETRIS_SHOT=tests/reference/screenshot.png xvfb-run -a ./build/tetris
+  ```
 
 ## Project layout
 
 ```
 src/
-  main.c        # entry point, game loop, input, 2D HUD
-  game.h/.c     # board, collision, line-clear, scoring, gravity (pure logic)
-  tetromino.h/.c# piece shapes, rotation states, 7-bag randomizer
-  render3d.h/.c # 3D scene: tray, cubes, ghost, camera
+  main.c        # entry point, game loop, input mapping, 2D HUD,
+                # scripted screenshot + image-diff modes
+  game.h/.c     # board, collision, line-clear, scoring, gravity, lock
+                # delay, SRS rotation, drop-input policy (pure logic)
+  tetromino.h/.c# piece shapes, rotation states, SRS kick tables,
+                # 7-bag randomizer
+  render3d.h/.c # 3D scene: tray, cubes, ghost, particles, camera shake
+  audio.h/.c    # procedural SFX + the full Korobeiniki arrangement
+  scores.h/.c   # persistent high-score table (top 5)
+  flow.h/.c     # menu/play/game-over flow, pause & music rules,
+                # DAS/ARR timing (pure logic)
 tests/
-  test_logic.c  # unit tests for the logic modules
+  test_logic.c  # unit tests for the logic modules (incl. fuzz invariants)
+  test_scores.c # unit tests for the scores table (injected temp path)
+  test_audio.c  # audio lifecycle + direct song-synthesis verification
+  test_flow.c   # unit tests for the flow rules and DAS/ARR timing
+  reference/    # reference frame for the screenshot regression test
+tools/
+  check_coverage.py  # CI gate: per-module coverage minimums
+docs/           # code review and security review documents
+cmake/          # CMake helpers (dependency patch, shared target flags)
 ```
 
-Game logic is kept separate from rendering so it can be unit-tested without a display, and the renderer could be swapped later.
+Game logic is kept separate from rendering so it can be unit-tested without
+a display, and the renderer could be swapped later. Module state lives in
+context structs owned by the caller (no hidden file-level globals).
 
 ## Notes
 
