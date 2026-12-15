@@ -65,6 +65,7 @@ static ScoresPlacement placement = SCORES_PLACEMENT_NONE; // last game's leaderb
 static bool save_ok = false;    // whether that placement's score actually persisted
 static Scores scores;           // high-score table context (roadmap item 9)
 static Audio audio;             // audio device/sound/music context (roadmap item 9)
+static Render3D r3d;            // renderer state context (roadmap item 9)
 
 // Seed for a new game: wall-clock seconds mixed with millisecond-resolution
 // elapsed time, so restarting within the same second still varies the sequence.
@@ -79,7 +80,7 @@ static void start_game(Game *g) {
     was_over = false;
     placement = SCORES_PLACEMENT_NONE;
     save_ok = false;
-    render3d_reset_fx();
+    render3d_reset_fx(&r3d);
     flow_state = FLOW_PLAY;
     audio_music_resume(&audio);
 }
@@ -241,13 +242,13 @@ static void draw_overlays(const Game *g) {
 static void consume_lock_event(Game *g) {
     if (g->lock_serial != seen_serial) {
         seen_serial = g->lock_serial;
-        render3d_shake(0.10f);
+        render3d_shake(&r3d, 0.10f);
         if (g->last_cleared > 0) {
             audio_clear(&audio, g->last_cleared);
             Color c = tetromino_color(g->last_lock_type);
             for (int i = 0; i < g->last_cleared && i < 4; i++)
-                render3d_emit_line_burst(g->last_clear_rows[i], c);
-            render3d_shake(0.30f + 0.20f * (float)g->last_cleared);
+                render3d_emit_line_burst(&r3d, g->last_clear_rows[i], c);
+            render3d_shake(&r3d, 0.30f + 0.20f * (float)g->last_cleared);
             flash = 0.25f + 0.10f * (float)g->last_cleared;
             if (flash > 0.55f) flash = 0.55f;
         } else {
@@ -265,10 +266,10 @@ static void render_composite(Game *g, float time, bool show_menu,
     // Pass 1: render the scene (background + 3D playfield + menu) full-res.
     BeginTextureMode(scene);
         ClearBackground((Color){ 6, 7, 14, 255 });
-        render3d_draw_background(SCREEN_W, SCREEN_H, time);
+        render3d_draw_background(&r3d, SCREEN_W, SCREEN_H, time);
         BeginMode3D(camera);
-            render3d_draw_playfield(g);
-            render3d_draw_particles();
+            render3d_draw_playfield(&r3d, g);
+            render3d_draw_particles(&r3d);
         EndMode3D();
         if (show_menu) draw_menu(time);
     EndTextureMode();
@@ -360,8 +361,8 @@ static int run_shot_mode(Game *g, const char *path,
             flash -= dt * 1.6f;
             if (flash < 0.0f) flash = 0.0f;
         }
-        render3d_update_particles(dt);
-        camera = render3d_camera(dt);
+        render3d_update_particles(&r3d, dt);
+        camera = render3d_camera(&r3d, dt);
         render_composite(g, (float)frame * dt, false, scene, glow, glow_shader, camera);
     }
 
@@ -452,7 +453,8 @@ int main(void) {
     // background is generated so stars/particles are reproducible across runs.
     const char *shot_path = getenv("TETRIS_SHOT");
     if (shot_path) SetRandomSeed(0x5EEDu);
-    render3d_init_background(SCREEN_W, SCREEN_H);
+    render3d_init(&r3d);
+    render3d_init_background(&r3d, SCREEN_W, SCREEN_H);
     audio_init(&audio);
     scores_load(&scores);
     flow_shift_init(&left_shift);
@@ -501,8 +503,8 @@ int main(void) {
                 flash -= dt * 1.6f;
                 if (flash < 0.0f) flash = 0.0f;
             }
-            if (!game.paused) render3d_update_particles(dt);
-            camera = render3d_camera(dt);
+            if (!game.paused) render3d_update_particles(&r3d, dt);
+            camera = render3d_camera(&r3d, dt);
             render_composite(&game, time, flow_state == FLOW_MENU,
                              scene, glow, glowShader, camera);
         }
@@ -512,7 +514,7 @@ int main(void) {
     UnloadRenderTexture(scene);
     UnloadRenderTexture(glow);
     UnloadShader(glowShader);
-    render3d_unload_background();
+    render3d_unload_background(&r3d);
     CloseWindow();
     return shot_rc;
 }

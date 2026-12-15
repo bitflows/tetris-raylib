@@ -57,23 +57,17 @@ static Color brighten(Color c, float amount) {
 // every frame. Cache them in one GPU mesh (rebuilt only when lock_serial
 // changes) and draw with a single DrawMesh; the edge wireframes stay in the
 // immediate path because they are cheap and preserve the current look.
-static Mesh locked_mesh = { 0 };
-static Material locked_material = { 0 };
-static int locked_serial = -1;
-static bool locked_mesh_loaded = false;
-static bool locked_material_loaded = false;
-
-static void free_locked_mesh(void) {
-    if (locked_mesh_loaded) {
-        UnloadMesh(locked_mesh);   // frees GPU buffers and the CPU-side arrays
-        locked_mesh = (Mesh){ 0 };
-        locked_mesh_loaded = false;
+static void free_locked_mesh(Render3D *r) {
+    if (r->locked_mesh_loaded) {
+        UnloadMesh(r->locked_mesh);   // frees GPU buffers and the CPU-side arrays
+        r->locked_mesh = (Mesh){ 0 };
+        r->locked_mesh_loaded = false;
     }
 }
 
-static void rebuild_locked_mesh(const Game *g) {
-    free_locked_mesh();
-    locked_serial = g->lock_serial;
+static void rebuild_locked_mesh(Render3D *r, const Game *g) {
+    free_locked_mesh(r);
+    r->locked_serial = g->lock_serial;
 
     // Only the visible playfield is drawn: rows above it (the hidden spawn
     // buffer) have no on-screen position.
@@ -83,9 +77,9 @@ static void rebuild_locked_mesh(const Game *g) {
             if (g->cells[r][c] > 0) count++;
     if (count == 0) return;
 
-    if (!locked_material_loaded) {
-        locked_material = LoadMaterialDefault();   // white diffuse -> vertex colors show
-        locked_material_loaded = true;
+    if (!r->locked_material_loaded) {
+        r->locked_material = LoadMaterialDefault();   // white diffuse -> vertex colors show
+        r->locked_material_loaded = true;
     }
 
     // Unit-cube template (positions, normals, indices) reused for every cell.
@@ -128,31 +122,24 @@ static void rebuild_locked_mesh(const Game *g) {
         }
     UnloadMesh(tmpl);
 
-    locked_mesh.vertices = pos;
-    locked_mesh.normals = nrm;
-    locked_mesh.colors = col;
-    locked_mesh.indices = idx;
-    locked_mesh.vertexCount = verts;
-    locked_mesh.triangleCount = tris;
-    UploadMesh(&locked_mesh, false);
-    locked_mesh_loaded = true;
+    r->locked_mesh.vertices = pos;
+    r->locked_mesh.normals = nrm;
+    r->locked_mesh.colors = col;
+    r->locked_mesh.indices = idx;
+    r->locked_mesh.vertexCount = verts;
+    r->locked_mesh.triangleCount = tris;
+    UploadMesh(&r->locked_mesh, false);
+    r->locked_mesh_loaded = true;
+}
+
+void render3d_init(Render3D *r) {
+    memset(r, 0, sizeof(*r));
+    r->locked_serial = -1;   // force the first locked-mesh build
 }
 
 // ----- background: gradient + twinkling starfield -------------------------
-#define STAR_COUNT 140
 
-typedef struct {
-    float x, y;      // position as a screen fraction (0..1)
-    float size;      // pixel size
-    float phase;     // twinkle phase offset
-    float speed;     // twinkle speed
-    float alpha;     // base brightness
-} Star;
-
-static Star stars[STAR_COUNT];
-static Texture2D bgGradient = { 0 };
-
-void render3d_init_background(int screenW, int screenH) {
+void render3d_init_background(Render3D *r, int screenW, int screenH) {
     (void)screenW;
     // Vertical gradient baked into a 1-pixel-wide texture, stretched at draw time.
     Image img = GenImageColor(1, screenH, BLACK);
@@ -161,27 +148,27 @@ void render3d_init_background(int screenW, int screenH) {
     int denom = screenH > 1 ? screenH - 1 : 1;
     for (int y = 0; y < screenH; y++)
         ImageDrawPixel(&img, 0, y, lerp_color(top, bottom, (float)y / denom));
-    bgGradient = LoadTextureFromImage(img);
+    r->bg_gradient = LoadTextureFromImage(img);
     UnloadImage(img);
 
-    for (int i = 0; i < STAR_COUNT; i++) {
-        stars[i].x = (float)GetRandomValue(0, 1000) / 1000.0f;
-        stars[i].y = (float)GetRandomValue(0, 1000) / 1000.0f;
-        stars[i].size = (float)GetRandomValue(1, 3);
-        stars[i].phase = (float)GetRandomValue(0, 628) / 100.0f;
-        stars[i].speed = (float)GetRandomValue(40, 180) / 100.0f;
-        stars[i].alpha = (float)GetRandomValue(30, 100) / 100.0f;
+    for (int i = 0; i < RENDER3D_STAR_COUNT; i++) {
+        r->stars[i].x = (float)GetRandomValue(0, 1000) / 1000.0f;
+        r->stars[i].y = (float)GetRandomValue(0, 1000) / 1000.0f;
+        r->stars[i].size = (float)GetRandomValue(1, 3);
+        r->stars[i].phase = (float)GetRandomValue(0, 628) / 100.0f;
+        r->stars[i].speed = (float)GetRandomValue(40, 180) / 100.0f;
+        r->stars[i].alpha = (float)GetRandomValue(30, 100) / 100.0f;
     }
 }
 
-void render3d_draw_background(int screenW, int screenH, float time) {
-    DrawTexturePro(bgGradient,
+void render3d_draw_background(Render3D *r, int screenW, int screenH, float time) {
+    DrawTexturePro(r->bg_gradient,
                    (Rectangle){ 0, 0, 1, (float)screenH },
                    (Rectangle){ 0, 0, (float)screenW, (float)screenH },
                    (Vector2){ 0, 0 }, 0.0f, WHITE);
 
-    for (int i = 0; i < STAR_COUNT; i++) {
-        Star *s = &stars[i];
+    for (int i = 0; i < RENDER3D_STAR_COUNT; i++) {
+        Render3DStar *s = &r->stars[i];
         float twinkle = 0.5f + 0.5f * sinf(time * s->speed + s->phase);
         Color c = Fade(WHITE, s->alpha * twinkle);
         int px = (int)(s->x * screenW);
@@ -190,14 +177,14 @@ void render3d_draw_background(int screenW, int screenH, float time) {
     }
 }
 
-void render3d_unload_background(void) {
-    UnloadTexture(bgGradient);
-    bgGradient = (Texture2D){ 0 };
-    free_locked_mesh();
-    if (locked_material_loaded) {
-        UnloadMaterial(locked_material);
-        locked_material = (Material){ 0 };
-        locked_material_loaded = false;
+void render3d_unload_background(Render3D *r) {
+    UnloadTexture(r->bg_gradient);
+    r->bg_gradient = (Texture2D){ 0 };
+    free_locked_mesh(r);
+    if (r->locked_material_loaded) {
+        UnloadMaterial(r->locked_material);
+        r->locked_material = (Material){ 0 };
+        r->locked_material_loaded = false;
     }
 }
 
@@ -233,11 +220,11 @@ static void draw_block(Vector3 pos, Color color) {
     DrawCubeWires(pos, CUBE_SIZE, CUBE_SIZE, CUBE_SIZE, brighten(color, 0.45f));
 }
 
-static void draw_locked(const Game *g) {
+static void draw_locked(Render3D *r, const Game *g) {
     // Solids come from a cached mesh, rebuilt only when the board changes.
-    if (g->lock_serial != locked_serial) rebuild_locked_mesh(g);
-    if (locked_mesh_loaded)
-        DrawMesh(locked_mesh, locked_material, MatrixIdentity());
+    if (g->lock_serial != r->locked_serial) rebuild_locked_mesh(r, g);
+    if (r->locked_mesh_loaded)
+        DrawMesh(r->locked_mesh, r->locked_material, MatrixIdentity());
     // Edge wireframes stay immediate (cheap, and keep the current block look).
     for (int row = HIDDEN_ROWS; row < BOARD_ROWS; row++)
         for (int col = 0; col < BOARD_WIDTH; col++) {
@@ -279,9 +266,9 @@ static void draw_ghost(const Game *g) {
             }
 }
 
-void render3d_draw_playfield(const Game *g) {
+void render3d_draw_playfield(Render3D *r, const Game *g) {
     draw_tray();
-    draw_locked(g);
+    draw_locked(r, g);
     draw_ghost(g);
     draw_piece_solid(g->current, g->cur_rot, g->cur_x, g->cur_y, tetromino_color(g->current));
 }
@@ -297,42 +284,27 @@ Camera3D render3d_make_camera(void) {
 }
 
 // ----- effects: particle bursts + camera shake ----------------------------
-#define MAX_PARTICLES 320
 
-typedef struct {
-    Vector3 pos;
-    Vector3 vel;
-    Color color;
-    float size;
-    float life;
-    float max_life;
-    bool active;
-} Particle;
-
-static Particle particles[MAX_PARTICLES];
-static int particle_cursor = 0;
-static float shake_energy = 0.0f;
-
-static Particle *spawn_particle(void) {
-    for (int i = 0; i < MAX_PARTICLES; i++) {
-        int idx = (particle_cursor + i) % MAX_PARTICLES;
-        if (!particles[idx].active) {
-            particle_cursor = (idx + 1) % MAX_PARTICLES;
-            return &particles[idx];
+static Render3DParticle *spawn_particle(Render3D *r) {
+    for (int i = 0; i < RENDER3D_MAX_PARTICLES; i++) {
+        int idx = (r->particle_cursor + i) % RENDER3D_MAX_PARTICLES;
+        if (!r->particles[idx].active) {
+            r->particle_cursor = (idx + 1) % RENDER3D_MAX_PARTICLES;
+            return &r->particles[idx];
         }
     }
-    Particle *p = &particles[particle_cursor];
-    particle_cursor = (particle_cursor + 1) % MAX_PARTICLES;
+    Render3DParticle *p = &r->particles[r->particle_cursor];
+    r->particle_cursor = (r->particle_cursor + 1) % RENDER3D_MAX_PARTICLES;
     return p;
 }
 
-void render3d_emit_line_burst(int row, Color color) {
+void render3d_emit_line_burst(Render3D *r, int row, Color color) {
     // `row` is an absolute board row (hidden rows first); only visible rows
     // have a particle position.
     int display = row - HIDDEN_ROWS;
     if (display < 0 || display >= BOARD_HEIGHT) return;
     for (int i = 0; i < 26; i++) {
-        Particle *p = spawn_particle();
+        Render3DParticle *p = spawn_particle(r);
         p->active = true;
         p->pos = cell_center(GetRandomValue(0, BOARD_WIDTH - 1), display);
         p->vel = (Vector3){
@@ -347,9 +319,9 @@ void render3d_emit_line_burst(int row, Color color) {
     }
 }
 
-void render3d_update_particles(float dt) {
-    for (int i = 0; i < MAX_PARTICLES; i++) {
-        Particle *p = &particles[i];
+void render3d_update_particles(Render3D *r, float dt) {
+    for (int i = 0; i < RENDER3D_MAX_PARTICLES; i++) {
+        Render3DParticle *p = &r->particles[i];
         if (!p->active) continue;
         p->life -= dt;
         if (p->life <= 0.0f) { p->active = false; continue; }
@@ -360,9 +332,9 @@ void render3d_update_particles(float dt) {
     }
 }
 
-void render3d_draw_particles(void) {
-    for (int i = 0; i < MAX_PARTICLES; i++) {
-        Particle *p = &particles[i];
+void render3d_draw_particles(Render3D *r) {
+    for (int i = 0; i < RENDER3D_MAX_PARTICLES; i++) {
+        Render3DParticle *p = &r->particles[i];
         if (!p->active) continue;
         float f = p->life / p->max_life;     // 1 -> 0
         Color c = {
@@ -376,26 +348,26 @@ void render3d_draw_particles(void) {
     }
 }
 
-void render3d_shake(float amount) {
-    shake_energy += amount;
-    if (shake_energy > 1.2f) shake_energy = 1.2f;
+void render3d_shake(Render3D *r, float amount) {
+    r->shake_energy += amount;
+    if (r->shake_energy > 1.2f) r->shake_energy = 1.2f;
 }
 
-Camera3D render3d_camera(float dt) {
+Camera3D render3d_camera(Render3D *r, float dt) {
     Camera3D cam = render3d_make_camera();
-    if (shake_energy > 0.0f) {
-        shake_energy -= dt * 2.2f;
-        if (shake_energy < 0.0f) shake_energy = 0.0f;
-        float s = shake_energy * 0.35f;
+    if (r->shake_energy > 0.0f) {
+        r->shake_energy -= dt * 2.2f;
+        if (r->shake_energy < 0.0f) r->shake_energy = 0.0f;
+        float s = r->shake_energy * 0.35f;
         cam.position.x += (float)GetRandomValue(-100, 100) / 100.0f * s;
         cam.position.y += (float)GetRandomValue(-100, 100) / 100.0f * s;
     }
     return cam;
 }
 
-void render3d_reset_fx(void) {
-    memset(particles, 0, sizeof(particles));
-    particle_cursor = 0;
-    shake_energy = 0.0f;
-    locked_serial = -1;   // force the locked-board mesh to rebuild for the new game
+void render3d_reset_fx(Render3D *r) {
+    memset(r->particles, 0, sizeof(r->particles));
+    r->particle_cursor = 0;
+    r->shake_energy = 0.0f;
+    r->locked_serial = -1;   // force the locked-board mesh to rebuild for the new game
 }
