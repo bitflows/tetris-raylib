@@ -19,7 +19,7 @@ static int g_failed = 0;
     } while (0)
 
 // Roadmap item 6: exercise the synthesis code directly, with no audio device.
-// audio_song_stats() runs the exact synth_song() path audio_init() uses and
+// audio_song_stats() runs the exact synth_song() path audio_init(&audio) uses and
 // reports the song's properties, so song length, the soft-clip ceiling and the
 // loop fade are all verified headlessly (this is the coverage the lifecycle
 // smoke alone could not give).
@@ -56,13 +56,15 @@ int main(void) {
     printf("Running audio tests...\n");
     test_song_synthesis();
 
-    audio_init();
+    // The audio state lives in a context (roadmap item 9): the test owns it.
+    Audio audio = { 0 };
+    audio_init(&audio);
 
     // Device present -> the loaded stream must carry exactly the synthesized
     // song; no device -> the degraded path must load nothing. Accepting any
     // positive count would let a truncated stream pass (review #4 note).
-    bool ready = audio_device_ready();
-    int frames = audio_music_frames();
+    bool ready = audio_device_ready(&audio);
+    int frames = audio_music_frames(&audio);
     if (ready) {
         int synth = 0;
         CHECK(audio_song_stats(&synth, NULL, NULL, NULL) == true);
@@ -72,23 +74,23 @@ int main(void) {
     }
 
     // Every entry point must be safe in both states (no NULL derefs).
-    audio_move();
-    audio_rotate();
-    audio_lock();
-    audio_drop();
-    audio_clear(0);       // clamped up to 1
-    audio_clear(4);
-    audio_clear(9);       // clamped down to 4
-    audio_game_over();
-    audio_toggle_music();
-    audio_toggle_music();
-    audio_music_stop();
-    audio_music_resume();
-    audio_music_resume(); // already playing -> no-op
-    audio_update();
-    audio_update();
-    audio_shutdown();
-    audio_shutdown();     // idempotent
+    audio_move(&audio);
+    audio_rotate(&audio);
+    audio_lock(&audio);
+    audio_drop(&audio);
+    audio_clear(&audio, 0);       // clamped up to 1
+    audio_clear(&audio, 4);
+    audio_clear(&audio, 9);       // clamped down to 4
+    audio_game_over(&audio);
+    audio_toggle_music(&audio);
+    audio_toggle_music(&audio);
+    audio_music_stop(&audio);
+    audio_music_resume(&audio);
+    audio_music_resume(&audio); // already playing -> no-op
+    audio_update(&audio);
+    audio_update(&audio);
+    audio_shutdown(&audio);
+    audio_shutdown(&audio);     // idempotent
 
     printf("audio tests run: %d, failed: %d\n", g_run, g_failed);
     return g_failed ? 1 : 0;

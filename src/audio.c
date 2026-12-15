@@ -6,18 +6,6 @@
 
 #define SR 22050   // synthesis sample rate (Hz), mono, 16-bit
 
-static bool ready = false;
-static bool music_on = true;
-static bool music_playing = false;
-static bool music_ok = false;   // whether a valid music stream was loaded
-
-static Sound snd_move, snd_rotate, snd_lock, snd_drop, snd_clear, snd_over;
-static Music music = { 0 };
-// WAV buffer backing the music stream. LoadMusicStreamFromMemory reads it
-// lazily while streaming, so it must stay alive until the music is unloaded.
-static unsigned char *music_wav = NULL;
-static int music_wav_size = 0;
-
 // ---------------------------------------------------------------- helpers --
 static float clampf(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -364,7 +352,7 @@ static int synth_song(float *buf, int n) {
     return n;
 }
 
-static Music synth_music(void) {
+static Music synth_music(Audio *a) {
     int n = song_length();
     float *buf = (float *)malloc((size_t)n * sizeof(float));
     if (!buf) return (Music){ 0 };
@@ -376,59 +364,59 @@ static Music synth_music(void) {
         pcm[i] = (short)(buf[i] * 32767.0f);
     free(buf);
 
-    free(music_wav);
-    music_wav = wav_encode(pcm, n, &music_wav_size);
+    free(a->music_wav);
+    a->music_wav = wav_encode(pcm, n, &a->music_wav_size);
     free(pcm);
-    if (!music_wav) return (Music){ 0 };
-    Music m = LoadMusicStreamFromMemory(".wav", music_wav, music_wav_size);
+    if (!a->music_wav) return (Music){ 0 };
+    Music m = LoadMusicStreamFromMemory(".wav", a->music_wav, a->music_wav_size);
     return m;
 }
 
 // ------------------------------------------------------------- public API --
-void audio_init(void) {
+void audio_init(Audio *a) {
     InitAudioDevice();
-    ready = IsAudioDeviceReady();
-    if (!ready) return;
+    a->ready = IsAudioDeviceReady();
+    if (!a->ready) return;
 
     SetMasterVolume(0.7f);
-    snd_move = make_blip(0.055f, 340.0f, 0.40f);
-    snd_rotate = make_blip(0.070f, 520.0f, 0.40f);
-    snd_lock = make_lock();
-    snd_drop = make_drop();
-    snd_clear = make_clear();
-    snd_over = make_game_over();
+    a->snd_move = make_blip(0.055f, 340.0f, 0.40f);
+    a->snd_rotate = make_blip(0.070f, 520.0f, 0.40f);
+    a->snd_lock = make_lock();
+    a->snd_drop = make_drop();
+    a->snd_clear = make_clear();
+    a->snd_over = make_game_over();
 
-    music = synth_music();
-    music_on = true;
-    music_playing = false;
+    a->music = synth_music(a);
+    a->music_on = true;
+    a->music_playing = false;
     // Gate every music-stream call on a successfully loaded stream: raylib's
     // music functions take stream.buffer, and while 5.5 and 6.2 both NULL-check
     // internally, keeping an explicit flag makes the degraded path cheap and
     // version-proof without relying on that internal detail.
-    music_ok = (music.frameCount > 0);
-    if (music_ok) {
-        SetMusicVolume(music, 0.55f);
-        PlayMusicStream(music);
-        music_playing = true;
+    a->music_ok = (a->music.frameCount > 0);
+    if (a->music_ok) {
+        SetMusicVolume(a->music, 0.55f);
+        PlayMusicStream(a->music);
+        a->music_playing = true;
     }
 }
 
-void audio_update(void) {
-    if (ready && music_playing) UpdateMusicStream(music);
+void audio_update(Audio *a) {
+    if (a->ready && a->music_playing) UpdateMusicStream(a->music);
 }
 
 // Test seam: the synthesized song length, or 0 when no audio device was
 // available / the stream failed to load. Lets the audio suite verify real
 // content headlessly without exposing the raylib Music struct.
-int audio_music_frames(void) {
-    return (int)music.frameCount;
+int audio_music_frames(const Audio *a) {
+    return (int)a->music.frameCount;
 }
 
 // Test seam: whether the audio device initialized. The audio suite uses it
 // to demand real synthesis when a device exists (0 frames with a device
 // would mean synthesis silently failed).
-bool audio_device_ready(void) {
-    return ready;
+bool audio_device_ready(const Audio *a) {
+    return a->ready;
 }
 
 // Test seam (roadmap item 6): synthesize the song directly -- no audio device
@@ -460,59 +448,59 @@ bool audio_song_stats(int *frames, float *peak, float *tail_peak, float *last_sa
     return true;
 }
 
-void audio_shutdown(void) {
-    if (!ready) return;
-    UnloadSound(snd_move);
-    UnloadSound(snd_rotate);
-    UnloadSound(snd_lock);
-    UnloadSound(snd_drop);
-    UnloadSound(snd_clear);
-    UnloadSound(snd_over);
-    if (music_ok) UnloadMusicStream(music);
-    free(music_wav);
-    music_wav = NULL;
-    music_wav_size = 0;
+void audio_shutdown(Audio *a) {
+    if (!a->ready) return;
+    UnloadSound(a->snd_move);
+    UnloadSound(a->snd_rotate);
+    UnloadSound(a->snd_lock);
+    UnloadSound(a->snd_drop);
+    UnloadSound(a->snd_clear);
+    UnloadSound(a->snd_over);
+    if (a->music_ok) UnloadMusicStream(a->music);
+    free(a->music_wav);
+    a->music_wav = NULL;
+    a->music_wav_size = 0;
     CloseAudioDevice();
-    ready = false;
-    music_playing = false;
+    a->ready = false;
+    a->music_playing = false;
 }
 
-void audio_move(void)   { if (ready) PlaySound(snd_move); }
-void audio_rotate(void) { if (ready) PlaySound(snd_rotate); }
-void audio_lock(void)   { if (ready) PlaySound(snd_lock); }
-void audio_drop(void)   { if (ready) PlaySound(snd_drop); }
+void audio_move(Audio *a)   { if (a->ready) PlaySound(a->snd_move); }
+void audio_rotate(Audio *a) { if (a->ready) PlaySound(a->snd_rotate); }
+void audio_lock(Audio *a)   { if (a->ready) PlaySound(a->snd_lock); }
+void audio_drop(Audio *a)   { if (a->ready) PlaySound(a->snd_drop); }
 
-void audio_clear(int lines) {
-    if (!ready) return;
+void audio_clear(Audio *a, int lines) {
+    if (!a->ready) return;
     if (lines < 1) lines = 1;
     if (lines > 4) lines = 4;
-    SetSoundPitch(snd_clear, 0.85f + 0.10f * (float)lines);
-    PlaySound(snd_clear);
+    SetSoundPitch(a->snd_clear, 0.85f + 0.10f * (float)lines);
+    PlaySound(a->snd_clear);
 }
 
-void audio_game_over(void) { if (ready) PlaySound(snd_over); }
+void audio_game_over(Audio *a) { if (a->ready) PlaySound(a->snd_over); }
 
-void audio_toggle_music(void) {
-    if (!ready) return;
-    music_on = !music_on;
-    if (!music_ok) return;        // no valid stream: just remember the preference
-    if (music_on) {
-        ResumeMusicStream(music);
-        music_playing = true;
+void audio_toggle_music(Audio *a) {
+    if (!a->ready) return;
+    a->music_on = !a->music_on;
+    if (!a->music_ok) return;     // no valid stream: just remember the preference
+    if (a->music_on) {
+        ResumeMusicStream(a->music);
+        a->music_playing = true;
     } else {
-        PauseMusicStream(music);
-        music_playing = false;
+        PauseMusicStream(a->music);
+        a->music_playing = false;
     }
 }
 
-void audio_music_stop(void) {
-    if (!ready || !music_playing) return;
-    PauseMusicStream(music);
-    music_playing = false;
+void audio_music_stop(Audio *a) {
+    if (!a->ready || !a->music_playing) return;
+    PauseMusicStream(a->music);
+    a->music_playing = false;
 }
 
-void audio_music_resume(void) {
-    if (!ready || !music_on || music_playing || !music_ok) return;
-    ResumeMusicStream(music);
-    music_playing = true;
+void audio_music_resume(Audio *a) {
+    if (!a->ready || !a->music_on || a->music_playing || !a->music_ok) return;
+    ResumeMusicStream(a->music);
+    a->music_playing = true;
 }

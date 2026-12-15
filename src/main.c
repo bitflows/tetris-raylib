@@ -64,6 +64,7 @@ static FlowState flow_state = FLOW_MENU;
 static ScoresPlacement placement = SCORES_PLACEMENT_NONE; // last game's leaderboard result
 static bool save_ok = false;    // whether that placement's score actually persisted
 static Scores scores;           // high-score table context (roadmap item 9)
+static Audio audio;             // audio device/sound/music context (roadmap item 9)
 
 // Seed for a new game: wall-clock seconds mixed with millisecond-resolution
 // elapsed time, so restarting within the same second still varies the sequence.
@@ -80,7 +81,7 @@ static void start_game(Game *g) {
     save_ok = false;
     render3d_reset_fx();
     flow_state = FLOW_PLAY;
-    audio_music_resume();
+    audio_music_resume(&audio);
 }
 
 static void handle_input(Game *g, float dt) {
@@ -94,9 +95,9 @@ static void handle_input(Game *g, float dt) {
 
     // Apply music before restarting: the menu toggles music before starting
     // (and start_game resumes it), matching the old inline ordering.
-    if (a.music_stop) audio_music_stop();
-    if (a.music_resume) audio_music_resume();
-    if (a.music_toggle) audio_toggle_music();
+    if (a.music_stop) audio_music_stop(&audio);
+    if (a.music_resume) audio_music_resume(&audio);
+    if (a.music_toggle) audio_toggle_music(&audio);
 
     if (a.toggled_pause) g->paused = !g->paused;
     if (a.start_game) {
@@ -117,18 +118,18 @@ static void handle_input(Game *g, float dt) {
     }
     // DAS/ARR timing is pure (flow.c); the move and its sound happen here.
     if (flow_shift_step(&left_shift, left_down, dt)) {
-        if (game_move_left(g)) audio_move();
+        if (game_move_left(g)) audio_move(&audio);
     }
     if (flow_shift_step(&right_shift, right_down, dt)) {
-        if (game_move_right(g)) audio_move();
+        if (game_move_right(g)) audio_move(&audio);
     }
 
     if ((IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W) || IsKeyPressed(KEY_X)) && game_rotate_cw(g))
-        audio_rotate();
+        audio_rotate(&audio);
     if (IsKeyPressed(KEY_Z) && game_rotate_ccw(g))
-        audio_rotate();
+        audio_rotate(&audio);
     if (IsKeyPressed(KEY_C) || IsKeyPressed(KEY_LEFT_SHIFT)) {
-        if (game_hold(g)) audio_rotate();
+        if (game_hold(g)) audio_rotate(&audio);
     }
     // Drop inputs: soft drop is immediate on press and repeats while held;
     // hard drop has priority. The one-lock-per-frame policy lives in
@@ -138,7 +139,7 @@ static void handle_input(Game *g, float dt) {
     bool soft_pressed = IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S);
     bool hard_pressed = IsKeyPressed(KEY_SPACE);
     game_drop_inputs(g, soft_down, soft_pressed, hard_pressed, &soft_drop_timer, dt);
-    if (hard_pressed) audio_drop();
+    if (hard_pressed) audio_drop(&audio);
 }
 
 // ----- 2D HUD -----
@@ -242,7 +243,7 @@ static void consume_lock_event(Game *g) {
         seen_serial = g->lock_serial;
         render3d_shake(0.10f);
         if (g->last_cleared > 0) {
-            audio_clear(g->last_cleared);
+            audio_clear(&audio, g->last_cleared);
             Color c = tetromino_color(g->last_lock_type);
             for (int i = 0; i < g->last_cleared && i < 4; i++)
                 render3d_emit_line_burst(g->last_clear_rows[i], c);
@@ -250,7 +251,7 @@ static void consume_lock_event(Game *g) {
             flash = 0.25f + 0.10f * (float)g->last_cleared;
             if (flash > 0.55f) flash = 0.55f;
         } else {
-            audio_lock();
+            audio_lock(&audio);
         }
     }
 }
@@ -452,7 +453,7 @@ int main(void) {
     const char *shot_path = getenv("TETRIS_SHOT");
     if (shot_path) SetRandomSeed(0x5EEDu);
     render3d_init_background(SCREEN_W, SCREEN_H);
-    audio_init();
+    audio_init(&audio);
     scores_load(&scores);
     flow_shift_init(&left_shift);
     flow_shift_init(&right_shift);
@@ -483,15 +484,15 @@ int main(void) {
             if (dt > 0.1f) dt = 0.1f;   // clamp after alt-tab / lag spikes
             float time = (float)GetTime();   // explicit: GetTime() returns double (MSVC C4244)
             if (exit_at > 0.0f && time >= exit_at) break;
-            audio_update();
+            audio_update(&audio);
 
             handle_input(&game, dt);
             if (flow_state == FLOW_PLAY) game_update(&game, dt);
 
             consume_lock_event(&game);
             if (game.game_over && !was_over) {
-                audio_music_stop();
-                audio_game_over();
+                audio_music_stop(&audio);
+                audio_game_over(&audio);
                 placement = scores_record(&scores, game.score);
                 save_ok = scores_last_save_ok(&scores);
             }
@@ -507,7 +508,7 @@ int main(void) {
         }
     }
 
-    audio_shutdown();
+    audio_shutdown(&audio);
     UnloadRenderTexture(scene);
     UnloadRenderTexture(glow);
     UnloadShader(glowShader);
