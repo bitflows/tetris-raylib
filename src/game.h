@@ -7,6 +7,14 @@
 #define BOARD_WIDTH  10
 #define BOARD_HEIGHT 20
 
+// Lock delay (roadmap item 2): a piece that cannot fall does not lock
+// immediately -- it gets LOCK_DELAY seconds on the ground to slide or rotate
+// first. Each successful move/rotate resets that timer, but only up to
+// MAX_LOCK_RESETS times per piece (guideline-style); reaching a new lowest
+// row restores the budget. Hard drop always locks instantly.
+#define LOCK_DELAY       0.5f
+#define MAX_LOCK_RESETS  15
+
 typedef struct {
     // Grid. 0 = empty, otherwise the tetromino type + 1 (used for coloring).
     int cells[BOARD_HEIGHT][BOARD_WIDTH];
@@ -25,11 +33,17 @@ typedef struct {
     float drop_interval;     // seconds per gravity step
     float drop_timer;        // accumulator toward the next gravity step
 
+    // Lock delay state for the current piece (see LOCK_DELAY above).
+    float lock_timer;        // seconds the piece has been grounded
+    int lock_resets;         // move/rotate resets consumed for this piece
+    int lowest_row;          // deepest row reached; a new low restores resets
+
     // Lock/clear events for presentation effects (read-only for the renderer).
     int lock_serial;              // incremented on every piece lock
     int last_cleared;             // lines cleared by the most recent lock
     int last_clear_rows[4];       // rows cleared by the most recent lock
     TetrominoType last_lock_type; // type of the most recently locked piece
+    int last_lock_lost;           // cells the most recent lock lost above the board
 
     // Hold piece.
     int hold_piece;               // held piece type (-1 = none)

@@ -32,6 +32,46 @@ int game_drop_distance(const Game *g) {
     return dist;
 }
 
+// ----- lock delay helpers (roadmap item 2) ---------------------------------
+
+// True if the current piece rests on the stack/floor (cannot fall one row).
+static bool piece_grounded(const Game *g) {
+    return !game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, g->cur_y + 1);
+}
+
+// Board row of the piece's lowest filled cell.
+static int piece_lowest_row(const Game *g) {
+    int count = 0;
+    const int *cells = tetromino_cells(g->current, g->cur_rot, &count);
+    int lowest = g->cur_y;
+    for (int k = 0; k < count; k++) {
+        int row = g->cur_y + cells[k * 2];
+        if (row > lowest) lowest = row;
+    }
+    return lowest;
+}
+
+// Call after the piece moves down: reaching a new lowest row restarts the
+// lock delay and restores the move/rotate reset budget (guideline-style).
+static void note_descent(Game *g) {
+    int lowest = piece_lowest_row(g);
+    if (lowest > g->lowest_row) {
+        g->lowest_row = lowest;
+        g->lock_resets = 0;
+        g->lock_timer = 0.0f;
+    }
+}
+
+// Call on a successful move/rotate: resets the lock timer while budget
+// remains. Airborne moves consume budget too (the timer is idle anyway), so
+// spamming moves in the air cannot buy infinite ground time later.
+static void consume_lock_reset(Game *g) {
+    if (g->lock_resets < MAX_LOCK_RESETS) {
+        g->lock_resets++;
+        g->lock_timer = 0.0f;
+    }
+}
+
 int game_clear_lines(Game *g) {
     // Pass 1: mark the full rows. Scanning bottom-up means the recorded rows
     // are bottom-first, and we record their original (pre-shift) indices.
@@ -91,18 +131,28 @@ static void apply_score(Game *g, int cleared) {
     }
 }
 
-// Promote the next piece to current (used by lock and by an empty hold).
-static void take_next_piece(Game *g) {
-    g->current = g->next;
-    g->next = tetromino_bag_next(&g->bag);
+// Place a freshly drawn piece at the spawn position and reset its per-piece
+// state. Blocked spawn position -> game over (block out).
+static void spawn_piece(Game *g, TetrominoType type) {
+    g->current = type;
     g->cur_rot = 0;
-    int box = tetromino_box_size(g->current);
+    int box = tetromino_box_size(type);
     g->cur_x = (BOARD_WIDTH - box) / 2;
     g->cur_y = 0;
     g->drop_timer = 0.0f;
+    g->lock_timer = 0.0f;
+    g->lock_resets = 0;
+    g->lowest_row = piece_lowest_row(g);
     if (!game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, g->cur_y)) {
         g->game_over = true;
     }
+}
+
+// Promote the next piece to current (used by lock and by an empty hold).
+static void take_next_piece(Game *g) {
+    TetrominoType type = g->next;
+    g->next = tetromino_bag_next(&g->bag);
+    spawn_piece(g, type);
 }
 
 static void spawn_next(Game *g) {
@@ -114,6 +164,7 @@ static void lock_piece(Game *g) {
     int box = tetromino_box_size(g->current);
     const int *m = tetromino_matrix(g->current, g->cur_rot);
     bool above = false;
+    int lost = 0;
     for (int i = 0; i < box; i++) {
         for (int j = 0; j < box; j++) {
             if (m[i * box + j]) {
@@ -121,12 +172,15 @@ static void lock_piece(Game *g) {
                 int by = g->cur_y + i;
                 if (bx >= 0 && bx < BOARD_WIDTH && by >= 0 && by < BOARD_HEIGHT)
                     g->cells[by][bx] = (int)g->current + 1;
-                else if (by < 0)
-                    above = true;   // locked above the visible board -> top out
+                else if (by < 0) {
+                    above = true;   // locked above the visible board
+                    lost++;         // ... and its cell is lost
+                }
             }
         }
     }
     if (above) g->game_over = true;
+    g->last_lock_lost = lost;
     int cleared = game_clear_lines(g);
     g->lock_serial++;
     apply_score(g, cleared);
@@ -137,21 +191,18 @@ static void lock_piece(Game *g) {
 void game_init(Game *g, unsigned int seed) {
     memset(g->cells, 0, sizeof(g->cells));
     tetromino_bag_init(&g->bag, seed);
-    g->current = tetromino_bag_next(&g->bag);
+    TetrominoType first = tetromino_bag_next(&g->bag);
     g->next = tetromino_bag_next(&g->bag);
-    g->cur_rot = 0;
-    int box = tetromino_box_size(g->current);
-    g->cur_x = (BOARD_WIDTH - box) / 2;
-    g->cur_y = 0;
+    spawn_piece(g, first);
     g->score = 0;
     g->lines = 0;
     g->level = 1;
     g->drop_interval = drop_interval_for_level(1);
-    g->drop_timer = 0.0f;
     g->game_over = false;
     g->paused = false;
     g->lock_serial = 0;
     g->last_cleared = 0;
+    g->last_lock_lost = 0;
     memset(g->last_clear_rows, 0, sizeof(g->last_clear_rows));
     g->last_lock_type = TETROMINO_I;
     g->hold_piece = -1;
@@ -163,14 +214,21 @@ void game_update(Game *g, float dt) {
     g->drop_timer += dt;
     // Step gravity in whole intervals so a large dt (lag spike) advances the
     // piece the correct number of rows instead of discarding the surplus.
+    // A grounded piece is not locked here: the lock delay below gives it
+    // LOCK_DELAY seconds on the ground first (roadmap item 2).
     while (g->drop_timer >= g->drop_interval) {
         g->drop_timer -= g->drop_interval;
         if (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, g->cur_y + 1)) {
             g->cur_y += 1;
-        } else {
-            lock_piece(g);
-            break;   // spawn resets drop_timer to 0; stop stepping this frame
+            note_descent(g);
         }
+    }
+    if (piece_grounded(g)) {
+        g->lock_timer += dt;
+        if (g->lock_timer >= LOCK_DELAY)
+            lock_piece(g);
+    } else {
+        g->lock_timer = 0.0f;
     }
 }
 
@@ -178,6 +236,7 @@ bool game_move_left(Game *g) {
     if (g->game_over || g->paused) return false;
     if (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x - 1, g->cur_y)) {
         g->cur_x -= 1;
+        consume_lock_reset(g);
         return true;
     }
     return false;
@@ -187,6 +246,7 @@ bool game_move_right(Game *g) {
     if (g->game_over || g->paused) return false;
     if (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x + 1, g->cur_y)) {
         g->cur_x += 1;
+        consume_lock_reset(g);
         return true;
     }
     return false;
@@ -203,6 +263,7 @@ static bool try_rotate(Game *g, int new_rot) {
             g->cur_rot = new_rot;
             g->cur_x = nx;
             g->cur_y = ny;
+            consume_lock_reset(g);
             return true;
         }
     }
@@ -221,12 +282,14 @@ bool game_rotate_ccw(Game *g) {
 
 void game_soft_drop(Game *g) {
     if (g->game_over || g->paused) return;
+    // Soft drop only moves the piece down; a grounded piece waits for the lock
+    // delay instead of locking instantly (roadmap item 2). Hard drop remains
+    // the only input that locks on demand.
     if (game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, g->cur_y + 1)) {
         g->cur_y += 1;
         score_add(g, 1);
         g->drop_timer = 0.0f;
-    } else {
-        lock_piece(g);
+        note_descent(g);
     }
 }
 
@@ -285,15 +348,7 @@ bool game_hold(Game *g) {
         // Swap: the held piece becomes current, the old current is stashed.
         TetrominoType held = (TetrominoType)g->hold_piece;
         g->hold_piece = (int)g->current;
-        g->current = held;
-        g->cur_rot = 0;
-        int box = tetromino_box_size(g->current);
-        g->cur_x = (BOARD_WIDTH - box) / 2;
-        g->cur_y = 0;
-        g->drop_timer = 0.0f;
-        if (!game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, g->cur_y)) {
-            g->game_over = true;
-        }
+        spawn_piece(g, held);
     }
     g->hold_used = true;
     return true;

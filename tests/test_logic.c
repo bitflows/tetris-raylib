@@ -259,13 +259,75 @@ static void test_soft_drop_scores_and_locks(void) {
     game_soft_drop(&g);
     CHECK(g.cur_y == 1);
     CHECK(g.score == score0 + 1);      // soft drop awards 1 point per row
-    for (int i = 0; i < BOARD_HEIGHT; i++) game_soft_drop(&g);  // to the floor and lock
+    // Soft-drop to the floor. With the lock delay (roadmap item 2) the piece
+    // stays grounded instead of locking on the last soft drop.
+    for (int i = 0; i < BOARD_HEIGHT; i++) game_soft_drop(&g);
+    CHECK(g.lock_serial == 0);         // grounded, waiting out the delay
+    game_update(&g, LOCK_DELAY);       // delay expires -> lock
     int filled = 0;
     for (int y = 0; y < BOARD_HEIGHT; y++)
         for (int x = 0; x < BOARD_WIDTH; x++)
             if (g.cells[y][x]) filled++;
     CHECK(filled == 4);                // the locked piece left 4 cells behind
     CHECK(g.game_over == false);
+}
+
+// Roadmap item 2: lock delay. A grounded piece gets LOCK_DELAY seconds on the
+// ground to slide or rotate; move/rotate resets are capped at MAX_LOCK_RESETS
+// per piece, and reaching a new lowest row restores the budget. Hard drop
+// still locks instantly.
+static void test_lock_delay(void) {
+    Game g;
+
+    // Ground the piece by hand (walk it down to the floor).
+    #define GROUND_PIECE() \
+        do { \
+            while (game_is_valid_position(&g, g.current, g.cur_rot, g.cur_x, g.cur_y + 1)) \
+                g.cur_y += 1; \
+        } while (0)
+
+    // A grounded piece does not lock instantly; it locks when the delay expires.
+    game_init(&g, 1u);
+    GROUND_PIECE();
+    game_update(&g, LOCK_DELAY - 0.1f);
+    CHECK(g.lock_serial == 0);         // still waiting
+    game_update(&g, 0.1f);             // cumulative >= LOCK_DELAY
+    CHECK(g.lock_serial == 1);         // locked now
+
+    // Moving resets the lock timer while budget remains.
+    game_init(&g, 1u);
+    GROUND_PIECE();
+    game_update(&g, 0.4f);
+    CHECK(g.lock_serial == 0);
+    CHECK(game_move_left(&g) || game_move_right(&g));
+    CHECK(g.lock_timer == 0.0f);       // the move restarted the timer
+    game_update(&g, 0.4f);
+    CHECK(g.lock_serial == 0);         // would have locked without the reset
+    game_update(&g, 0.1f);
+    CHECK(g.lock_serial == 1);
+
+    // Rotating resets too, and the budget is capped at MAX_LOCK_RESETS.
+    game_init(&g, 1u);
+    for (int i = 0; i < MAX_LOCK_RESETS; i++)
+        CHECK(game_rotate_cw(&g));     // open board: every rotation succeeds
+    CHECK(g.lock_resets == MAX_LOCK_RESETS);
+    CHECK(game_rotate_cw(&g));         // one more succeeds ...
+    CHECK(g.lock_resets == MAX_LOCK_RESETS);  // ... but spends no reset
+
+    // Descending to a new lowest row restores the reset budget.
+    game_init(&g, 1u);
+    for (int i = 0; i < 5; i++) game_rotate_cw(&g);
+    CHECK(g.lock_resets == 5);
+    game_soft_drop(&g);
+    CHECK(g.lock_resets == 0);         // descent restored the budget
+
+    // Hard drop bypasses the delay entirely.
+    game_init(&g, 1u);
+    GROUND_PIECE();
+    game_hard_drop(&g);
+    CHECK(g.lock_serial == 1);
+
+    #undef GROUND_PIECE
 }
 
 static void test_game_over_transition(void) {
@@ -338,7 +400,7 @@ static void test_fuzz_invariants(void) {
     int locks = 0, games = 0;
     int prev_score = g.score, prev_lines = g.lines;
     int prev_serial = g.lock_serial;
-    int locked_cells = 0, cleared_cells = 0;
+    int locked_cells = 0, cleared_cells = 0, lost_cells = 0;
 
     for (int step = 0; step < 60000 && games < 400; step++) {
         if (g.game_over) {
@@ -347,7 +409,7 @@ static void test_fuzz_invariants(void) {
             rng = rng * 1664525u + 1013904223u;
             game_init(&g, rng);
             prev_score = g.score; prev_lines = g.lines; prev_serial = g.lock_serial;
-            locked_cells = 0; cleared_cells = 0;
+            locked_cells = 0; cleared_cells = 0; lost_cells = 0;
             continue;
         }
         rng = rng * 1664525u + 1013904223u;
@@ -380,6 +442,7 @@ static void test_fuzz_invariants(void) {
             prev_serial = g.lock_serial;
             locks++;
             cleared_cells += g.last_cleared * BOARD_WIDTH;
+            lost_cells += g.last_lock_lost;   // cells locked above the board
             if (g.last_cleared > 0) {
                 for (int i = 0; i < g.last_cleared && i < 4; i++) {
                     int row = g.last_clear_rows[i];
@@ -389,13 +452,12 @@ static void test_fuzz_invariants(void) {
                 }
             }
             if (!g.game_over) {
-                // A non-top-out lock adds exactly 4 on-board cells.
-                locked_cells += 4;
+                // A non-top-out lock adds 4 cells minus any lost above the board.
+                locked_cells += 4 - g.last_lock_lost;
                 if (count_filled(&g) != locked_cells - cleared_cells) violations++;
             } else {
-                // Topped out / blocked spawn: the piece may have lost cells above
-                // the board, so reconcile instead of asserting an exact count.
-                locked_cells = count_filled(&g) + cleared_cells;
+                // Topped out / blocked spawn: reconcile instead of asserting.
+                locked_cells = count_filled(&g) + cleared_cells + lost_cells;
             }
         }
     }
@@ -435,13 +497,16 @@ static void test_drop_inputs_same_frame(void) {
     CHECK(locked == true);
     CHECK(g.lock_serial == before + 1);
 
-    // Case 2: soft drop alone on a grounded piece locks exactly once.
+    // Case 2: soft drop alone on a grounded piece no longer locks instantly
+    // (lock delay, roadmap item 2) -- and it locks once the delay expires.
     game_init(&g, 42);
     FILL_GROUND();
     timer = 0.0f;
     before = g.lock_serial;
     locked = game_drop_inputs(&g, true, true, false, &timer, 0.016f);
-    CHECK(locked == true);
+    CHECK(locked == false);
+    CHECK(g.lock_serial == before);
+    game_update(&g, LOCK_DELAY);
     CHECK(g.lock_serial == before + 1);
 
     // Case 3: hard drop alone on an empty board falls to the floor and locks.
@@ -492,6 +557,7 @@ int main(void) {
     test_gravity_timing();
     test_gravity_large_dt_steps_multiple_rows();
     test_soft_drop_scores_and_locks();
+    test_lock_delay();
     test_drop_inputs_same_frame();
     test_game_over_transition();
     test_tetromino_cells_match_matrix();
