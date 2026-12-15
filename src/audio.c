@@ -382,8 +382,9 @@ void audio_init(void) {
     music_on = true;
     music_playing = false;
     // Gate every music-stream call on a successfully loaded stream: raylib's
-    // music functions take stream.buffer, and while 5.5 NULL-checks it internally,
-    // keeping an explicit flag makes the degraded path cheap and version-proof.
+    // music functions take stream.buffer, and while 5.5 and 6.2 both NULL-check
+    // internally, keeping an explicit flag makes the degraded path cheap and
+    // version-proof without relying on that internal detail.
     music_ok = (music.frameCount > 0);
     if (music_ok) {
         SetMusicVolume(music, 0.55f);

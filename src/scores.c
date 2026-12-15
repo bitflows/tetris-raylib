@@ -60,11 +60,11 @@ static const char *scores_path(void) {
     return path;
 }
 
-// Create `dir` and every missing parent directory. raylib 5.5's
-// MakeDirectory happens to recurse (its doc says "including full path
-// requested"), but persistence should not depend on that internal detail:
-// walk the path and create each component in order, so every call below only
-// ever needs its own parent to exist.
+// Create `dir` and every missing parent directory. raylib's MakeDirectory
+// happens to recurse (verified in 5.5 and 6.2; its doc says "including full
+// path requested"), but persistence should not depend on that internal
+// detail: walk the path and create each component in order, so every call
+// below only ever needs its own parent to exist.
 static void make_dirs(const char *dir) {
     char p[1024];
     size_t len = 0;

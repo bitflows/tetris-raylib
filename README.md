@@ -90,5 +90,5 @@ Game logic is kept separate from rendering so it can be unit-tested without a di
 
 ## Notes
 
-- raylib is pulled in via CMake `FetchContent` (pinned to 5.5), so the same project builds on Linux and Windows without prebuilt binaries.
+- raylib is pulled in via CMake `FetchContent` (pinned to 6.2 by commit SHA), so the same project builds on Linux and Windows without prebuilt binaries.
 - On a headless Linux machine you can run it under a virtual display for testing: `xvfb-run -a ./build/tetris`.
