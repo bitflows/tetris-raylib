@@ -67,6 +67,22 @@ int main(void) {
     const int *t2 = scores_table();
     CHECK(t2[0] == 900 && t2[1] == 300 && t2[2] == 150);
 
+    // A failed write is reported separately from placement: the score makes
+    // the table but does not survive a restart when the config dir is
+    // unwritable. A regular file blocks the directory portably (a file
+    // cannot become a dir on Linux or Windows).
+    FILE *bf = fopen("tetris3d_blocker.tmp", "w");
+    if (bf) { fputs("x", bf); fclose(bf); }
+    scores_set_path("tetris3d_blocker.tmp/scores.txt");
+    scores_load();
+    CHECK(scores_best() == 0);
+    CHECK(scores_record(500) == true);         // placement ...
+    CHECK(scores_last_save_ok() == false);     // ... but the write failed
+    scores_set_path(path);                     // back to the writable path
+    CHECK(scores_record(400) == true);
+    CHECK(scores_last_save_ok() == true);      // and the write succeeds
+    remove("tetris3d_blocker.tmp");
+
     // Regression: missing parent directories are created, so scores persist
     // even when the whole config tree does not exist yet (fresh
     // XDG_CONFIG_HOME / ~/.config). Exercises ensure_dir() through the

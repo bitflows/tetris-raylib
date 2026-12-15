@@ -10,6 +10,7 @@
 
 static int table[SCORE_SLOTS] = { 0 };
 static char override_path[1024] = { 0 };   // non-empty -> use instead of config dir
+static bool last_save_ok = true;           // result of the most recent save attempt
 
 // Append src to dst (which holds dstsz bytes), truncating if needed; dst is
 // always NUL-terminated. Using memcpy instead of "%s" formatting keeps
@@ -94,7 +95,7 @@ static void ensure_dir(void) {
     }
 }
 
-static void scores_save(void) {
+static bool scores_save(void) {
     char buf[128];
     int n = 0;
     for (int i = 0; i < SCORE_SLOTS && n < (int)sizeof(buf) - 16; i++) {
@@ -102,12 +103,13 @@ static void scores_save(void) {
             n += snprintf(buf + n, (size_t)sizeof(buf) - (size_t)n, "%d\n", table[i]);
     }
     ensure_dir();
-    SaveFileData(scores_path(), buf, n);
+    bool ok = SaveFileData(scores_path(), buf, n);
 #if !defined(_WIN32)
     // Owner-only permissions: the file holds only integers, but other local
     // users/processes need no read access (SECURITY.md S4b, belt-and-braces).
-    chmod(scores_path(), 0600);
+    if (ok) chmod(scores_path(), 0600);
 #endif
+    return ok;
 }
 
 void scores_load(void) {
@@ -168,6 +170,13 @@ bool scores_record(int score) {
     if (i >= SCORE_SLOTS) return false;  // does not make the top 5
     for (int j = SCORE_SLOTS - 1; j > i; j--) table[j] = table[j - 1];
     table[i] = score;
-    scores_save();
+    // Placement and persistence are tracked separately: the caller shows
+    // "NEW BEST!" for the placement, and can flag when the write failed so
+    // the player knows the score will not survive a restart (review #4).
+    last_save_ok = scores_save();
     return true;
+}
+
+bool scores_last_save_ok(void) {
+    return last_save_ok;
 }

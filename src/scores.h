@@ -12,6 +12,7 @@
 void scores_load(void);          // load the table from disk
 int scores_best(void);           // best score (0 if none recorded)
 bool scores_record(int score);   // insert + persist; true if it made the top 5
+bool scores_last_save_ok(void);  // whether scores_record()'s write reached disk
 const int *scores_table(void);   // SCORE_SLOTS entries, descending, 0 = empty
 
 // Override the storage path (tests inject a temp file this way). Pass NULL to
