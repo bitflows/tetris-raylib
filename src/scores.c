@@ -4,6 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+#if !defined(_WIN32)
+#include <sys/stat.h>   // chmod: owner-only scores file (SECURITY.md S4b)
+#endif
 
 static int table[SCORE_SLOTS] = { 0 };
 static char override_path[1024] = { 0 };   // non-empty -> use instead of config dir
@@ -100,13 +103,23 @@ static void scores_save(void) {
     }
     ensure_dir();
     SaveFileData(scores_path(), buf, n);
+#if !defined(_WIN32)
+    // Owner-only permissions: the file holds only integers, but other local
+    // users/processes need no read access (SECURITY.md S4b, belt-and-braces).
+    chmod(scores_path(), 0600);
+#endif
 }
 
 void scores_load(void) {
     memset(table, 0, sizeof(table));
     const char *path = scores_path();
     if (!FileExists(path)) return;   // first run: no warning spam
-    int size = 0;
+    // Size pre-check: LoadFileData reads the whole file before the parse
+    // clamp, so a hostile multi-GB scores.txt would spike memory (S4a).
+    // GetFileLength returns 0 for missing/oversized files; an empty file
+    // parses to the same all-zero table anyway.
+    int size = GetFileLength(path);
+    if (size <= 0 || size > 1024 * 1024) return;
     unsigned char *data = LoadFileData(path, &size);
     if (!data) return;
     char buf[256];
