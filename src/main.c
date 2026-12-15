@@ -4,6 +4,7 @@
 #include "audio.h"
 #include "scores.h"
 #include "tetromino.h"
+#include "flow.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -46,15 +47,8 @@ static Shader load_glow_shader(void) {
     return LoadShaderFromMemory(NULL, src);
 }
 
-// ----- horizontal auto-shift (DAS / ARR) -----
-// Macros, not static consts: MSVC rejects const variables inside the static
-// initializers below (C2131), which broke the Windows CI build.
-#define DAS 0.16f
-#define ARR 0.045f
-
-typedef struct { bool held; float timer; float next; } HorizontalShift;
-static HorizontalShift left_shift = { false, 0.0f, DAS };
-static HorizontalShift right_shift = { false, 0.0f, DAS };
+// ----- horizontal auto-shift state (DAS/ARR timing is pure: see flow.c) ----
+static FlowShift left_shift, right_shift;
 static int last_move_dir = 0;   // -1 left / +1 right: direction pressed most recently
 static float soft_drop_timer = 0.0f;   // held soft-drop repeat countdown (policy in game.c)
 
@@ -65,25 +59,9 @@ static bool was_over = false; // previous game_over state (for the death event)
 static bool glow_off = false; // NOGLOW env: skip bloom composite (read once at startup)
 
 // ----- game states -----
-typedef enum { STATE_MENU, STATE_PLAY } GameState;
-static GameState state = STATE_MENU;
+static FlowState flow_state = FLOW_MENU;
 static ScoresPlacement placement = SCORES_PLACEMENT_NONE; // last game's leaderboard result
 static bool save_ok = false;    // whether that placement's score actually persisted
-
-static void update_horizontal_shift(HorizontalShift *s, Game *g, bool down, bool to_left, float dt) {
-    if (!down) { s->held = false; s->timer = 0.0f; s->next = DAS; return; }
-    if (!s->held) {
-        bool moved = to_left ? game_move_left(g) : game_move_right(g);
-        if (moved) audio_move();
-        s->held = true; s->timer = 0.0f; s->next = DAS;
-        return;
-    }
-    s->timer += dt;
-    if (s->timer >= s->next) {
-        if (to_left) game_move_left(g); else game_move_right(g);
-        s->next = ARR; s->timer = 0.0f;
-    }
-}
 
 // Seed for a new game: wall-clock seconds mixed with millisecond-resolution
 // elapsed time, so restarting within the same second still varies the sequence.
@@ -99,41 +77,49 @@ static void start_game(Game *g) {
     placement = SCORES_PLACEMENT_NONE;
     save_ok = false;
     render3d_reset_fx();
-    state = STATE_PLAY;
+    flow_state = FLOW_PLAY;
     audio_music_resume();
 }
 
 static void handle_input(Game *g, float dt) {
-    if (state == STATE_MENU) {
-        if (IsKeyPressed(KEY_M)) audio_toggle_music();
-        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) start_game(g);
-        return;
-    }
-    if (g->game_over) {
-        if (IsKeyPressed(KEY_R)) start_game(g);
-        return;
-    }
-    if (IsKeyPressed(KEY_P)) {
-        g->paused = !g->paused;
-        if (g->paused) audio_music_stop(); else audio_music_resume();
-    }
-    if (g->paused) return;
-    // Music toggle only applies where music can actually be heard: not while
-    // paused (music is stopped there) and not after game over.
-    if (IsKeyPressed(KEY_M)) audio_toggle_music();
+    // The menu -> play -> game-over flow, the pause rules and the music rules
+    // are pure decisions in flow.c (roadmap item 5); main.c just applies them.
+    FlowActions a = flow_actions(flow_state, g->game_over, g->paused,
+                                 IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE),
+                                 IsKeyPressed(KEY_R),
+                                 IsKeyPressed(KEY_P),
+                                 IsKeyPressed(KEY_M));
 
-    bool left_down = IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A);
-    bool right_down = IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D);
+    // Apply music before restarting: the menu toggles music before starting
+    // (and start_game resumes it), matching the old inline ordering.
+    if (a.music_stop) audio_music_stop();
+    if (a.music_resume) audio_music_resume();
+    if (a.music_toggle) audio_toggle_music();
+
+    if (a.toggled_pause) g->paused = !g->paused;
+    if (a.start_game) {
+        start_game(g);
+        return;
+    }
+    if (flow_state == FLOW_MENU || g->game_over || g->paused) return;
+
     if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A)) last_move_dir = -1;
     if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) last_move_dir = 1;
+    bool left_down = IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A);
+    bool right_down = IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D);
     if (left_down && right_down) {
         // Both held at once: only the most recently pressed direction acts,
         // so the piece does not jitter at 2x speed.
         if (last_move_dir == -1) right_down = false;
         else if (last_move_dir == 1) left_down = false;
     }
-    update_horizontal_shift(&left_shift, g, left_down, true, dt);
-    update_horizontal_shift(&right_shift, g, right_down, false, dt);
+    // DAS/ARR timing is pure (flow.c); the move and its sound happen here.
+    if (flow_shift_step(&left_shift, left_down, dt)) {
+        if (game_move_left(g)) audio_move();
+    }
+    if (flow_shift_step(&right_shift, right_down, dt)) {
+        if (game_move_right(g)) audio_move();
+    }
 
     if ((IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W) || IsKeyPressed(KEY_X)) && game_rotate_cw(g))
         audio_rotate();
@@ -257,6 +243,8 @@ int main(void) {
     render3d_init_background(SCREEN_W, SCREEN_H);
     audio_init();
     scores_load();
+    flow_shift_init(&left_shift);
+    flow_shift_init(&right_shift);
     glow_off = (getenv("NOGLOW") != NULL);   // hoisted: was re-read every frame
 
     // Post-processing: render the scene full-res, blur a quarter-res copy of it,
@@ -277,7 +265,7 @@ int main(void) {
         audio_update();
 
         handle_input(&game, dt);
-        if (state == STATE_PLAY) game_update(&game, dt);
+        if (flow_state == FLOW_PLAY) game_update(&game, dt);
 
         // Consume lock/clear events and drive the effects.
         if (game.lock_serial != seen_serial) {
@@ -317,7 +305,7 @@ int main(void) {
                 render3d_draw_playfield(&game);
                 render3d_draw_particles();
             EndMode3D();
-            if (state == STATE_MENU) draw_menu(time);
+            if (flow_state == FLOW_MENU) draw_menu(time);
         EndTextureMode();
 
         // Pass 2: downsample + blur the scene into the quarter-res glow target.
@@ -349,7 +337,7 @@ int main(void) {
                     (Vector2){ 0, 0 }, 0.0f, WHITE);
                 EndBlendMode();
             }
-            if (state == STATE_PLAY) {
+            if (flow_state == FLOW_PLAY) {
                 if (flash > 0.0f)
                     DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(WHITE, flash * 0.6f));
                 draw_hud(&game);

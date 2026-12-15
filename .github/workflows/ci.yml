@@ -82,6 +82,7 @@ jobs:
           ./build/test_logic
           ./build/test_scores
           ./build/test_audio
+          ./build/test_flow
 
       - name: ASan smoke-run of the game itself under virtual display
         env:
