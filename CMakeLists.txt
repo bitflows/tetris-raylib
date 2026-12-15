@@ -120,6 +120,25 @@ if (TETRIS_WERROR)
     endif()
 endif()
 
+# ---------------------------------------------------------------------------
+# Security hardening for our targets (SECURITY.md S3). PIE is the default on
+# modern distros/toolchains; these add stack protection + FORTIFY, and full
+# RELRO where the linker supports it. -D_FORTIFY_SOURCE=2 is warning-free at
+# -O0 (verified), so the Debug/sanitizer builds keep it too.
+# ---------------------------------------------------------------------------
+set(TETRIS_TARGETS tetris test_logic test_scores test_audio)
+foreach(tgt IN LISTS TETRIS_TARGETS)
+    if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(${tgt} PRIVATE -D_FORTIFY_SOURCE=2 -fstack-protector-strong)
+        if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            target_link_options(${tgt} PRIVATE -Wl,-z,relro -Wl,-z,now)
+        endif()
+    elseif (MSVC)
+        target_compile_options(${tgt} PRIVATE /guard:cf)
+        target_link_options(${tgt} PRIVATE /guard:cf)
+    endif()
+endforeach()
+
 enable_testing()
 add_test(NAME logic COMMAND test_logic)
 add_test(NAME scores COMMAND test_scores)
