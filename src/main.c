@@ -47,8 +47,10 @@ static Shader load_glow_shader(void) {
 }
 
 // ----- horizontal auto-shift (DAS / ARR) -----
-static const float DAS = 0.16f;
-static const float ARR = 0.045f;
+// Macros, not static consts: MSVC rejects const variables inside the static
+// initializers below (C2131), which broke the Windows CI build.
+#define DAS 0.16f
+#define ARR 0.045f
 
 typedef struct { bool held; float timer; float next; } HorizontalShift;
 static HorizontalShift left_shift = { false, 0.0f, DAS };
@@ -275,7 +277,7 @@ int main(void) {
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
         if (dt > 0.1f) dt = 0.1f;   // clamp after alt-tab / lag spikes
-        float time = GetTime();
+        float time = (float)GetTime();   // explicit: GetTime() returns double (MSVC C4244)
         audio_update();
 
         handle_input(&game, dt);

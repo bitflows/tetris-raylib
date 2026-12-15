@@ -140,6 +140,15 @@ foreach(tgt IN LISTS TETRIS_TARGETS)
     endif()
 endforeach()
 
+# Our code deliberately uses the classic CRT API (getenv/fopen for read-only
+# config access); MSVC's C4996 "may be unsafe" deprecation warnings are noise
+# here and fail the /WX builds. Scoped to our targets -- raylib builds clean.
+if (MSVC)
+    foreach(tgt IN LISTS TETRIS_TARGETS)
+        target_compile_definitions(${tgt} PRIVATE _CRT_SECURE_NO_WARNINGS)
+    endforeach()
+endif()
+
 enable_testing()
 add_test(NAME logic COMMAND test_logic)
 add_test(NAME scores COMMAND test_scores)
