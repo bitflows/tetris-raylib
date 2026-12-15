@@ -63,6 +63,7 @@ static bool glow_off = false; // NOGLOW env: skip bloom composite (read once at 
 static FlowState flow_state = FLOW_MENU;
 static ScoresPlacement placement = SCORES_PLACEMENT_NONE; // last game's leaderboard result
 static bool save_ok = false;    // whether that placement's score actually persisted
+static Scores scores;           // high-score table context (roadmap item 9)
 
 // Seed for a new game: wall-clock seconds mixed with millisecond-resolution
 // elapsed time, so restarting within the same second still varies the sequence.
@@ -196,8 +197,8 @@ static void draw_menu(float time) {
     const char *line2 = "Down/S soft drop   C hold   P pause   M music   Esc quit";
     DrawText(line1, SCREEN_W / 2 - MeasureText(line1, 18) / 2, 430, 18, GRAY);
     DrawText(line2, SCREEN_W / 2 - MeasureText(line2, 18) / 2, 458, 18, GRAY);
-    if (scores_best() > 0) {
-        const int *t = scores_table();
+    if (scores_best(&scores) > 0) {
+        const int *t = scores_table(&scores);
         DrawText("HIGH SCORES", SCREEN_W - 240, 170, 20, LIGHTGRAY);
         for (int i = 0; i < SCORE_SLOTS; i++) {
             char b[32];
@@ -228,7 +229,7 @@ static void draw_overlays(const Game *g) {
             // dir): say so instead of implying the score was saved (review #4).
             snprintf(buf, sizeof(buf), "%s (not saved)  Score %d   -   press R to play again", label, g->score);
         else
-            snprintf(buf, sizeof(buf), "Score %d   Best %d   -   press R to restart", g->score, scores_best());
+            snprintf(buf, sizeof(buf), "Score %d   Best %d   -   press R to restart", g->score, scores_best(&scores));
         DrawText(buf, SCREEN_W / 2 - MeasureText(buf, 22) / 2, SCREEN_H / 2 - 10, 22, RAYWHITE);
     }
 }
@@ -452,7 +453,7 @@ int main(void) {
     if (shot_path) SetRandomSeed(0x5EEDu);
     render3d_init_background(SCREEN_W, SCREEN_H);
     audio_init();
-    scores_load();
+    scores_load(&scores);
     flow_shift_init(&left_shift);
     flow_shift_init(&right_shift);
     glow_off = (getenv("NOGLOW") != NULL);   // hoisted: was re-read every frame
@@ -491,8 +492,8 @@ int main(void) {
             if (game.game_over && !was_over) {
                 audio_music_stop();
                 audio_game_over();
-                placement = scores_record(game.score);
-                save_ok = scores_last_save_ok();
+                placement = scores_record(&scores, game.score);
+                save_ok = scores_last_save_ok(&scores);
             }
             was_over = game.game_over;
             if (flash > 0.0f) {

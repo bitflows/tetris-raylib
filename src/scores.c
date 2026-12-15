@@ -8,10 +8,6 @@
 #include <sys/stat.h>   // chmod: owner-only scores file (SECURITY.md S4b)
 #endif
 
-static int table[SCORE_SLOTS] = { 0 };
-static char override_path[1024] = { 0 };   // non-empty -> use instead of config dir
-static bool last_save_ok = true;           // result of the most recent save attempt
-
 // Append src to dst (which holds dstsz bytes), truncating if needed; dst is
 // always NUL-terminated. Using memcpy instead of "%s" formatting keeps
 // -Wformat-truncation quiet about unbounded getenv() results.
@@ -24,17 +20,17 @@ static void append_str(char *dst, size_t dstsz, size_t *len, const char *src) {
     dst[*len] = '\0';
 }
 
-void scores_set_path(const char *path) {
-    override_path[0] = '\0';
+void scores_set_path(Scores *s, const char *path) {
+    s->override_path[0] = '\0';
     if (path) {
         size_t len = 0;
-        append_str(override_path, sizeof(override_path), &len, path);
+        append_str(s->override_path, sizeof(s->override_path), &len, path);
     }
 }
 
 // Config file path, created per platform. Forward slashes work on Windows too.
-static const char *scores_path(void) {
-    if (override_path[0]) return override_path;   // test injection
+static const char *scores_path(const Scores *s) {
+    if (s->override_path[0]) return s->override_path;   // test injection
     static char path[1024];
     static char cfg[512];
     const char *base = NULL;
@@ -81,9 +77,9 @@ static void make_dirs(const char *dir) {
     MakeDirectory(p);
 }
 
-static void ensure_dir(void) {
+static void ensure_dir(const Scores *s) {
     char p[1024];
-    const char *sp = scores_path();
+    const char *sp = scores_path(s);
     size_t n = strlen(sp);
     if (n >= sizeof(p)) n = sizeof(p) - 1;
     memcpy(p, sp, n);
@@ -95,26 +91,26 @@ static void ensure_dir(void) {
     }
 }
 
-static bool scores_save(void) {
+static bool scores_save(const Scores *s) {
     char buf[128];
     int n = 0;
     for (int i = 0; i < SCORE_SLOTS && n < (int)sizeof(buf) - 16; i++) {
-        if (table[i] > 0)
-            n += snprintf(buf + n, (size_t)sizeof(buf) - (size_t)n, "%d\n", table[i]);
+        if (s->table[i] > 0)
+            n += snprintf(buf + n, (size_t)sizeof(buf) - (size_t)n, "%d\n", s->table[i]);
     }
-    ensure_dir();
-    bool ok = SaveFileData(scores_path(), buf, n);
+    ensure_dir(s);
+    bool ok = SaveFileData(scores_path(s), buf, n);
 #if !defined(_WIN32)
     // Owner-only permissions: the file holds only integers, but other local
     // users/processes need no read access (SECURITY.md S4b, belt-and-braces).
-    if (ok) chmod(scores_path(), 0600);
+    if (ok) chmod(scores_path(s), 0600);
 #endif
     return ok;
 }
 
-void scores_load(void) {
-    memset(table, 0, sizeof(table));
-    const char *path = scores_path();
+void scores_load(Scores *s) {
+    memset(s->table, 0, sizeof(s->table));
+    const char *path = scores_path(s);
     if (!FileExists(path)) return;   // first run: no warning spam
     // Size pre-check: LoadFileData reads the whole file before the parse
     // clamp, so a hostile multi-GB scores.txt would spike memory (S4a).
@@ -138,47 +134,47 @@ void scores_load(void) {
         if (end == p) break;             // no more numbers in the file
         if (v > 0) {
             if (v > INT_MAX) v = INT_MAX;   // clamp before narrowing to int
-            table[slot++] = (int)v;
+            s->table[slot++] = (int)v;
         }
         p = end;
     }
     // Sort descending so scores_best()/scores_record() stay correct even if
     // the file was hand-edited out of order.
     for (int i = 1; i < SCORE_SLOTS; i++) {
-        int v = table[i];
+        int v = s->table[i];
         int j = i - 1;
-        while (j >= 0 && table[j] < v) {
-            table[j + 1] = table[j];
+        while (j >= 0 && s->table[j] < v) {
+            s->table[j + 1] = s->table[j];
             j--;
         }
-        table[j + 1] = v;
+        s->table[j + 1] = v;
     }
 }
 
-int scores_best(void) {
-    return table[0];
+int scores_best(const Scores *s) {
+    return s->table[0];
 }
 
-const int *scores_table(void) {
-    return table;
+const int *scores_table(const Scores *s) {
+    return s->table;
 }
 
-ScoresPlacement scores_record(int score) {
+ScoresPlacement scores_record(Scores *s, int score) {
     if (score <= 0) return SCORES_PLACEMENT_NONE;
     int i = 0;
-    while (i < SCORE_SLOTS && table[i] >= score) i++;
+    while (i < SCORE_SLOTS && s->table[i] >= score) i++;
     if (i >= SCORE_SLOTS) return SCORES_PLACEMENT_NONE;  // does not make the top 5
-    for (int j = SCORE_SLOTS - 1; j > i; j--) table[j] = table[j - 1];
-    table[i] = score;
+    for (int j = SCORE_SLOTS - 1; j > i; j--) s->table[j] = s->table[j - 1];
+    s->table[i] = score;
     // Placement and persistence are tracked separately: the caller shows the
     // placement label ("NEW BEST!" only for first place, "TOP 5!" otherwise)
     // and can flag when the write failed so the player knows the score will
     // not survive a restart (review #4). A tie with the best score is not a
     // new best: it lands after the existing entry.
-    last_save_ok = scores_save();
+    s->last_save_ok = scores_save(s);
     return (i == 0) ? SCORES_PLACEMENT_BEST : SCORES_PLACEMENT_TOP5;
 }
 
-bool scores_last_save_ok(void) {
-    return last_save_ok;
+bool scores_last_save_ok(const Scores *s) {
+    return s->last_save_ok;
 }

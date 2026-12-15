@@ -32,47 +32,50 @@ static void rmdir_one(const char *path) {
 
 int main(void) {
     printf("Running scores tests...\n");
+    // The scores state lives in a context (roadmap item 9): the test owns it,
+    // so no module-global state is shared or leaked between runs.
+    Scores scores = { 0 };
     const char *path = "tetris3d_scores_test.tmp";   // relative: works on Linux + Windows
-    scores_set_path(path);
+    scores_set_path(&scores, path);
     remove(path);                                    // start clean
 
-    scores_load();
-    CHECK(scores_best() == 0);                       // no file -> best 0
+    scores_load(&scores);
+    CHECK(scores_best(&scores) == 0);                       // no file -> best 0
 
     // Fill the table (descending), checking insertion order and placement:
     // first place is BEST, every other top-5 slot is TOP5 (roadmap item 1).
-    CHECK(scores_record(500) == SCORES_PLACEMENT_BEST);    // empty table -> 1st
-    CHECK(scores_record(400) == SCORES_PLACEMENT_TOP5);    // 2nd
-    CHECK(scores_record(300) == SCORES_PLACEMENT_TOP5);    // 3rd
-    CHECK(scores_record(200) == SCORES_PLACEMENT_TOP5);    // 4th
-    CHECK(scores_record(100) == SCORES_PLACEMENT_TOP5);    // 5th
-    CHECK(scores_best() == 500);
+    CHECK(scores_record(&scores, 500) == SCORES_PLACEMENT_BEST);    // empty table -> 1st
+    CHECK(scores_record(&scores, 400) == SCORES_PLACEMENT_TOP5);    // 2nd
+    CHECK(scores_record(&scores, 300) == SCORES_PLACEMENT_TOP5);    // 3rd
+    CHECK(scores_record(&scores, 200) == SCORES_PLACEMENT_TOP5);    // 4th
+    CHECK(scores_record(&scores, 100) == SCORES_PLACEMENT_TOP5);    // 5th
+    CHECK(scores_best(&scores) == 500);
 
     // Persisted and descending after a reload.
-    scores_load();
-    CHECK(scores_best() == 500);
-    const int *t = scores_table();
+    scores_load(&scores);
+    CHECK(scores_best(&scores) == 500);
+    const int *t = scores_table(&scores);
     CHECK(t[0] == 500 && t[1] == 400 && t[2] == 300 && t[3] == 200 && t[4] == 100);
 
     // With a full table, a low score is rejected and a high one inserts at top.
-    CHECK(scores_record(50) == SCORES_PLACEMENT_NONE);     // below the top 5
-    CHECK(scores_record(900) == SCORES_PLACEMENT_BEST);    // new 1st place
-    scores_load();
-    CHECK(scores_best() == 900);
-    CHECK(scores_table()[1] == 500);                 // 500 pushed to second
+    CHECK(scores_record(&scores, 50) == SCORES_PLACEMENT_NONE);     // below the top 5
+    CHECK(scores_record(&scores, 900) == SCORES_PLACEMENT_BEST);    // new 1st place
+    scores_load(&scores);
+    CHECK(scores_best(&scores) == 900);
+    CHECK(scores_table(&scores)[1] == 500);                 // 500 pushed to second
 
     // A tie with the best score is not a new best: it lands below the existing
     // entry, so the UI must not claim NEW BEST! for it.
-    CHECK(scores_record(900) == SCORES_PLACEMENT_TOP5);
-    scores_load();
-    CHECK(scores_best() == 900);
-    CHECK(scores_table()[1] == 900);                 // the tie sits second
+    CHECK(scores_record(&scores, 900) == SCORES_PLACEMENT_TOP5);
+    scores_load(&scores);
+    CHECK(scores_best(&scores) == 900);
+    CHECK(scores_table(&scores)[1] == 900);                 // the tie sits second
 
     // A hand-edited, unsorted file is sorted on load.
     FILE *f = fopen(path, "w");
     if (f) { fprintf(f, "150\n900\n300\n"); fclose(f); }
-    scores_load();
-    const int *t2 = scores_table();
+    scores_load(&scores);
+    const int *t2 = scores_table(&scores);
     CHECK(t2[0] == 900 && t2[1] == 300 && t2[2] == 150);
 
     // A failed write is reported separately from placement: the score makes
@@ -81,14 +84,14 @@ int main(void) {
     // cannot become a dir on Linux or Windows).
     FILE *bf = fopen("tetris3d_blocker.tmp", "w");
     if (bf) { fputs("x", bf); fclose(bf); }
-    scores_set_path("tetris3d_blocker.tmp/scores.txt");
-    scores_load();
-    CHECK(scores_best() == 0);
-    CHECK(scores_record(500) != SCORES_PLACEMENT_NONE); // placement ...
-    CHECK(scores_last_save_ok() == false);              // ... but the write failed
-    scores_set_path(path);                              // back to the writable path
-    CHECK(scores_record(400) != SCORES_PLACEMENT_NONE);
-    CHECK(scores_last_save_ok() == true);               // and the write succeeds
+    scores_set_path(&scores, "tetris3d_blocker.tmp/scores.txt");
+    scores_load(&scores);
+    CHECK(scores_best(&scores) == 0);
+    CHECK(scores_record(&scores, 500) != SCORES_PLACEMENT_NONE); // placement ...
+    CHECK(scores_last_save_ok(&scores) == false);              // ... but the write failed
+    scores_set_path(&scores, path);                              // back to the writable path
+    CHECK(scores_record(&scores, 400) != SCORES_PLACEMENT_NONE);
+    CHECK(scores_last_save_ok(&scores) == true);               // and the write succeeds
     remove("tetris3d_blocker.tmp");
 
     // Regression: missing parent directories are created, so scores persist
@@ -97,12 +100,12 @@ int main(void) {
     // injected-path seam with a deep nonexistent tree.
     const char *deep = "tetris3d_deep_test.tmp/does/not/exist/scores.txt";
     remove(deep);                        // clean slate (file may linger)
-    scores_set_path(deep);
-    scores_load();
-    CHECK(scores_best() == 0);
-    CHECK(scores_record(777) != SCORES_PLACEMENT_NONE);
-    scores_load();
-    CHECK(scores_best() == 777);
+    scores_set_path(&scores, deep);
+    scores_load(&scores);
+    CHECK(scores_best(&scores) == 0);
+    CHECK(scores_record(&scores, 777) != SCORES_PLACEMENT_NONE);
+    scores_load(&scores);
+    CHECK(scores_best(&scores) == 777);
 
     // Clean up: file first, then directories deepest-first.
     remove(deep);
