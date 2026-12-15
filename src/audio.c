@@ -196,7 +196,8 @@ static Sound make_game_over(void) {
 //        G# (bars 5-8):  E G# B G# E | A C E D C | B C D E | C A A
 //   B  : phrase 2 of the folk tune (bars 9-12):
 //        F G A G F | E F E D C | B C D E | C A A
-//   A  : reprise of the opening phrase (bars 13-16); the WAV loops seamlessly.
+//   A  : reprise of the opening phrase (bars 13-16); the WAV loops with the
+//        seam masked by the tail fade (bass phase is not aligned at the seam).
 // Arrangement: square lead + root/fifth eighth-note bass + chiptune drums.
 
 // Melody: MIDI note (0 = rest) and length in beats, 4/4 time.
@@ -244,8 +245,8 @@ static float soft_clip(float v) {
 }
 
 // Drum hits mixed into the float buffer: kick = pitched sine drop, snare and
-// hats = shaped noise bursts. rand() is unseeded, so the pattern is stable
-// across runs.
+// hats = shaped noise bursts. rand() is unseeded (stable across runs on
+// glibc; other libc's may differ -- noise texture only).
 static void mix_kick(float *buf, int n, int start) {
     int len = (int)(0.10f * SR);
     float phase = 0.0f;

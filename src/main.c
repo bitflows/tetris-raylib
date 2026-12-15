@@ -61,6 +61,7 @@ static const float SOFT_DROP_REPEAT = 0.045f;  // held soft-drop repeat interval
 static int seen_serial = 0;   // last-consumed game.lock_serial
 static float flash = 0.0f;    // line-clear screen flash timer (seconds)
 static bool was_over = false; // previous game_over state (for the death event)
+static bool glow_off = false; // NOGLOW env: skip bloom composite (read once at startup)
 
 // ----- game states -----
 typedef enum { STATE_MENU, STATE_PLAY } GameState;
@@ -258,6 +259,7 @@ int main(void) {
     render3d_init_background(SCREEN_W, SCREEN_H);
     audio_init();
     scores_load();
+    glow_off = (getenv("NOGLOW") != NULL);   // hoisted: was re-read every frame
 
     // Post-processing: render the scene full-res, blur a quarter-res copy of it,
     // then composite the scene with the glow additively.
@@ -340,7 +342,7 @@ int main(void) {
             // The glow texture's flip cancels during pass 2, so it composites upright
             // with a positive source; stretch the quarter-res glow to the full screen.
             // Set NOGLOW=1 in the environment to skip the glow (weak GPUs / A-B tests).
-            if (getenv("NOGLOW") == NULL) {
+            if (!glow_off) {
                 BeginBlendMode(BLEND_ADDITIVE);
                 DrawTexturePro(glow.texture,
                     (Rectangle){ 0, 0, (float)glow.texture.width, (float)glow.texture.height },
