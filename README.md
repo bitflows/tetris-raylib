@@ -54,6 +54,18 @@ The gameplay is a classic 10×20 grid; the "3D" is in the presentation — a per
 | Restart (after game over) | `R`               |
 | Quit            | `Esc`                         |
 
+Gamepad (first connected controller):
+
+| Action          | Input                           |
+|-----------------|---------------------------------|
+| Move            | Left stick or d-pad left/right  |
+| Soft drop       | Stick down or d-pad down        |
+| Rotate CW       | South face button (A / ✕)       |
+| Rotate CCW      | West face button (X / □)        |
+| Hard drop       | North face button (Y / △)       |
+| Hold            | East face button (B / ◯)        |
+| Pause / start   | Start                           |
+
 ## Requirements
 
 - CMake ≥ 3.20

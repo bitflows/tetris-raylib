@@ -209,10 +209,17 @@ static void handle_input(App *app, Game *g, float dt) {
 
     // The menu -> play -> game-over flow, the pause rules and the music rules
     // are pure decisions in flow.c (roadmap item 5); main.c just applies them.
+    //
+    // Gamepad (roadmap item 14, optional): merged with the keyboard so either
+    // input works. Start maps to both the "start" and "pause" slots -- flow.c
+    // disambiguates by state. Movement/soft-drop merge further below.
+    const int pad = 0;
+    const bool pad_ok = IsGamepadAvailable(pad);
+    const bool pad_start = pad_ok && IsGamepadButtonPressed(pad, GAMEPAD_BUTTON_MIDDLE_RIGHT);
     FlowActions a = flow_actions(app->flow_state, g->game_over, g->paused,
-                                 IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE),
+                                 IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || pad_start,
                                  IsKeyPressed(KEY_R),
-                                 IsKeyPressed(KEY_P),
+                                 IsKeyPressed(KEY_P) || pad_start,
                                  IsKeyPressed(KEY_M));
 
     // Apply music before restarting: the menu toggles music before starting
@@ -234,10 +241,18 @@ static void handle_input(App *app, Game *g, float dt) {
     }
     if (app->flow_state == FLOW_MENU || g->game_over || g->paused) return;
 
-    if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A)) app->last_move_dir = -1;
-    if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) app->last_move_dir = 1;
-    bool left_down = IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A);
-    bool right_down = IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D);
+    if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A) ||
+        (pad_ok && IsGamepadButtonPressed(pad, GAMEPAD_BUTTON_LEFT_FACE_LEFT)))
+        app->last_move_dir = -1;
+    if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D) ||
+        (pad_ok && IsGamepadButtonPressed(pad, GAMEPAD_BUTTON_LEFT_FACE_RIGHT)))
+        app->last_move_dir = 1;
+    bool left_down = IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A) ||
+        (pad_ok && (IsGamepadButtonDown(pad, GAMEPAD_BUTTON_LEFT_FACE_LEFT) ||
+                    GetGamepadAxisMovement(pad, GAMEPAD_AXIS_LEFT_X) < -0.3f));
+    bool right_down = IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D) ||
+        (pad_ok && (IsGamepadButtonDown(pad, GAMEPAD_BUTTON_LEFT_FACE_RIGHT) ||
+                    GetGamepadAxisMovement(pad, GAMEPAD_AXIS_LEFT_X) > 0.3f));
     if (left_down && right_down) {
         // Both held at once: only the most recently pressed direction acts,
         // so the piece does not jitter at 2x speed.
@@ -252,20 +267,29 @@ static void handle_input(App *app, Game *g, float dt) {
         if (game_move_right(g)) audio_move(&app->audio);
     }
 
-    if ((IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W) || IsKeyPressed(KEY_X)) && game_rotate_cw(g))
+    if ((IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W) || IsKeyPressed(KEY_X) ||
+         (pad_ok && IsGamepadButtonPressed(pad, GAMEPAD_BUTTON_RIGHT_FACE_DOWN))) &&
+        game_rotate_cw(g))
         audio_rotate(&app->audio);
-    if (IsKeyPressed(KEY_Z) && game_rotate_ccw(g))
+    if ((IsKeyPressed(KEY_Z) ||
+         (pad_ok && IsGamepadButtonPressed(pad, GAMEPAD_BUTTON_RIGHT_FACE_LEFT))) &&
+        game_rotate_ccw(g))
         audio_rotate(&app->audio);
-    if (IsKeyPressed(KEY_C) || IsKeyPressed(KEY_LEFT_SHIFT)) {
+    if (IsKeyPressed(KEY_C) || IsKeyPressed(KEY_LEFT_SHIFT) ||
+        (pad_ok && IsGamepadButtonPressed(pad, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT))) {
         if (game_hold(g)) audio_rotate(&app->audio);
     }
     // Drop inputs: soft drop is immediate on press and repeats while held;
     // hard drop has priority. The one-lock-per-frame policy lives in
     // game_drop_inputs() so it is unit-tested headlessly. Camera shake is
     // owned by the lock event in the main loop, not by the drop sounds.
-    bool soft_down = IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S);
-    bool soft_pressed = IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S);
-    bool hard_pressed = IsKeyPressed(KEY_SPACE);
+    bool soft_down = IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S) ||
+        (pad_ok && (IsGamepadButtonDown(pad, GAMEPAD_BUTTON_LEFT_FACE_DOWN) ||
+                    GetGamepadAxisMovement(pad, GAMEPAD_AXIS_LEFT_Y) > 0.3f));
+    bool soft_pressed = IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S) ||
+        (pad_ok && IsGamepadButtonPressed(pad, GAMEPAD_BUTTON_LEFT_FACE_DOWN));
+    bool hard_pressed = IsKeyPressed(KEY_SPACE) ||
+        (pad_ok && IsGamepadButtonPressed(pad, GAMEPAD_BUTTON_RIGHT_FACE_UP));
     game_drop_inputs(g, soft_down, soft_pressed, hard_pressed, &app->soft_drop_timer, dt);
     if (hard_pressed) audio_drop(&app->audio);
     if (IsKeyPressed(KEY_F2)) take_screenshot(app);
