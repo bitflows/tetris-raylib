@@ -143,6 +143,7 @@ typedef struct {
     Audio audio;                        // audio device/sounds/music
     float toast_timer;                  // transient toast timer (seconds)
     char toast_msg[1088];               // toast text: holds long messages/paths
+    bool shot_pending;                  // F2 pressed: capture after EndDrawing
     Render3D r3d;                       // renderer state
 } App;
 
@@ -165,6 +166,9 @@ static void start_game(App *app, Game *g) {
 }
 
 // F2 (roadmap item 14): save the current frame as a PNG in the config dir.
+// Called from the main loop right after EndDrawing (not during input
+// handling): LoadImageFromScreen there would read the previous frame, whose
+// buffer was already swapped out -- stale or undefined on some drivers.
 // The toast reports success or failure afterwards. Screenshots always use
 // the real config dir (settings override injection is for the settings file
 // itself, not for screenshots).
@@ -189,6 +193,11 @@ static void handle_input(App *app, Game *g, float dt) {
     if (IsKeyPressed(KEY_F11) ||
         (IsKeyPressed(KEY_ENTER) && IsKeyDown(KEY_LEFT_ALT)))
         ToggleFullscreen();
+
+    // F2 (roadmap item 14): request a screenshot; the capture runs after
+    // EndDrawing (see the main loop). Works in every state, like the other
+    // system keys.
+    if (IsKeyPressed(KEY_F2)) app->shot_pending = true;
 
     // Master volume (roadmap item 14): = / - (or the keypad equivalents),
     // clamped to [0, 1], applied immediately and persisted with a toast.
@@ -297,7 +306,6 @@ static void handle_input(App *app, Game *g, float dt) {
         (pad_ok && IsGamepadButtonPressed(pad, GAMEPAD_BUTTON_RIGHT_FACE_UP));
     game_drop_inputs(g, soft_down, soft_pressed, hard_pressed, &app->soft_drop_timer, dt);
     if (hard_pressed) audio_drop(&app->audio);
-    if (IsKeyPressed(KEY_F2)) take_screenshot(app);
 }
 
 // ----- 2D HUD -----
@@ -494,15 +502,16 @@ static void render_composite(App *app, Game *g, float time, bool show_menu,
                 DrawRectangle(0, 0, sw, sh, Fade(WHITE, app->flash * 0.6f));
             draw_hud(g, sw, sh, ui);
             draw_overlays(app, g, sw, sh, ui);
-            // Transient toast (F2 screenshot / volume changes, roadmap item
-            // 14): solid for 1.5 s, then fades out over the remaining time.
-            if (app->toast_timer > 0.0f) {
-                float a = app->toast_timer > 1.0f ? 1.0f : app->toast_timer;
-                int tf = (int)(16.0f * ui);
-                const char *m = app->toast_msg;
-                DrawText(m, sw / 2 - MeasureText(m, tf) / 2,
-                         sh - (int)(56.0f * ui), tf, Fade(RAYWHITE, a));
-            }
+        }
+        // Transient toast (F2 screenshot / volume changes, roadmap item 14):
+        // solid for 1.5 s, then fades out. Drawn in every state -- the menu
+        // and the game-over screen accept these keys too.
+        if (app->toast_timer > 0.0f) {
+            float a = app->toast_timer > 1.0f ? 1.0f : app->toast_timer;
+            int tf = (int)(16.0f * ui);
+            const char *m = app->toast_msg;
+            DrawText(m, sw / 2 - MeasureText(m, tf) / 2,
+                     sh - (int)(56.0f * ui), tf, Fade(RAYWHITE, a));
         }
     EndDrawing();
 }
@@ -744,6 +753,12 @@ int main(void) {
             camera = render3d_camera(&app.r3d, dt);
             render_composite(&app, &game, time, app.flow_state == FLOW_MENU,
                              &view, camera);
+            // Deferred F2 capture: after EndDrawing the frame just drawn is
+            // the front buffer, so the screenshot shows exactly this frame.
+            if (app.shot_pending) {
+                app.shot_pending = false;
+                take_screenshot(&app);
+            }
         }
     }
 
