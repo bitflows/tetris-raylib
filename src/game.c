@@ -134,7 +134,10 @@ static void apply_score(Game *g, int cleared) {
 }
 
 // Place a freshly drawn piece at the spawn position and reset its per-piece
-// state. Blocked spawn position -> game over (block out).
+// state. Blocked spawn position -> game over (block out). Per the guideline
+// spawn rule the piece drops one row immediately when possible, so it is at
+// least partially visible right away instead of sitting invisible in the
+// hidden buffer rows until the first gravity step.
 static void spawn_piece(Game *g, TetrominoType type) {
     g->current = type;
     g->cur_rot = 0;
@@ -144,10 +147,13 @@ static void spawn_piece(Game *g, TetrominoType type) {
     g->drop_timer = 0.0f;
     g->lock_timer = 0.0f;
     g->lock_resets = 0;
-    g->lowest_row = piece_lowest_row(g);
     if (!game_is_valid_position(g, g->current, g->cur_rot, g->cur_x, g->cur_y)) {
         g->game_over = true;
+    } else if (game_is_valid_position(g, g->current, g->cur_rot,
+                                      g->cur_x, g->cur_y + 1)) {
+        g->cur_y += 1;   // guideline spawn rule: one row down at spawn
     }
+    g->lowest_row = piece_lowest_row(g);
 }
 
 // Promote the next piece to current (used by lock and by an empty hold).

@@ -7,8 +7,8 @@ The gameplay is a classic 10×20 grid; the "3D" is in the presentation — a per
 ## Features
 
 - Classic 10×20 visible grid with two hidden buffer rows above it (pieces
-  spawn above the field and drop into view; guideline-style block-out /
-  lock-out game over)
+  spawn above the field and, guideline-style, drop one row immediately so
+  they are visible right away; block-out / lock-out game over)
 - Title screen and pause/game-over states
 - Rotation with full SRS wall kicks, including the separate I-piece kick table
 - 0.5 s lock delay on the ground with a capped number of move/rotate resets

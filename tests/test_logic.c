@@ -207,17 +207,20 @@ static void test_lock_above_board_tops_out(void) {
     CHECK(g.game_over == true);
 }
 
-// Roadmap item 4: pieces spawn inside the hidden rows above the visible
-// field. Locking there (lock out) ends the game, and the spawn position is
-// valid on a fresh board.
+// Roadmap item 4 + the spawn rule: a piece whose one-row spawn drop is
+// blocked stays inside the hidden rows; locking there (lock out) ends the
+// game. A spawn position that overlaps the stack ends the game immediately.
 static void test_lock_out_tops_out(void) {
     Game g;
     game_init(&g, 1u);
-    // Fill the first visible row (with a hole so nothing clears): the spawned
-    // piece is grounded inside the hidden rows.
+    // Stack up to the spawn level: row HIDDEN_ROWS filled (with a hole so
+    // nothing clears) blocks the spawn drop. Put the current piece back at
+    // the spawn position: valid there (the hidden rows are empty), grounded
+    // with the drop blocked -> it must lock entirely inside the hidden rows.
     for (int x = 1; x < BOARD_WIDTH; x++) g.cells[HIDDEN_ROWS][x] = 1;
-    CHECK(g.cur_y == 0);                // spawn happens above the visible field
+    g.cur_y = 0;
     CHECK(game_is_valid_position(&g, g.current, g.cur_rot, g.cur_x, g.cur_y));
+    CHECK(!game_is_valid_position(&g, g.current, g.cur_rot, g.cur_x, g.cur_y + 1));
     game_hard_drop(&g);                 // locks entirely in the hidden rows
     CHECK(g.game_over == true);
 }
@@ -358,10 +361,11 @@ static void test_gravity_timing(void) {
     Game g;
     game_init(&g, 1u);
     float interval = g.drop_interval;
+    CHECK(g.cur_y == 1);               // the spawn rule already dropped one row
     game_update(&g, interval * 0.5f);
-    CHECK(g.cur_y == 0);               // not yet time to fall
+    CHECK(g.cur_y == 1);               // not yet time to fall
     game_update(&g, interval * 0.6f);  // cumulative 1.1 * interval -> falls once
-    CHECK(g.cur_y == 1);
+    CHECK(g.cur_y == 2);
     CHECK(g.drop_timer > 0.0f && g.drop_timer < interval);  // remainder kept, < one interval
 }
 
@@ -370,9 +374,10 @@ static void test_gravity_large_dt_steps_multiple_rows(void) {
     game_init(&g, 1u);
     float interval = g.drop_interval;
     // A large dt steps the piece down floor(3.5) = 3 rows (not just one), and
-    // the leftover timer stays below one interval.
+    // the leftover timer stays below one interval. The piece starts one row
+    // lower than a zero-based board because of the spawn rule.
     game_update(&g, interval * 3.5f);
-    CHECK(g.cur_y == 3);
+    CHECK(g.cur_y == 4);
     CHECK(g.drop_timer >= 0.0f && g.drop_timer < interval);
 }
 
@@ -381,7 +386,7 @@ static void test_soft_drop_scores_and_locks(void) {
     game_init(&g, 1u);
     int score0 = g.score;
     game_soft_drop(&g);
-    CHECK(g.cur_y == 1);
+    CHECK(g.cur_y == 2);               // spawn rule put it at row 1; +1 drop
     CHECK(g.score == score0 + 1);      // soft drop awards 1 point per row
     // Soft-drop to the floor. With the lock delay (roadmap item 2) the piece
     // stays grounded instead of locking on the last soft drop.
@@ -602,8 +607,8 @@ static void test_drop_inputs_same_frame(void) {
     bool locked;
 
     // Ground every spawned piece: fill rows 1..bottom except column 0 (the
-    // hole keeps no row full, so locks cannot clear lines). Pieces spawn with
-    // cells in rows 0-1, so each one rests on the filled rows.
+    // hole keeps no row full, so locks cannot clear lines). The spawn rule
+    // puts pieces at rows 1-2, so each one rests on the filled rows.
     #define FILL_GROUND() \
         do { \
             for (int r = 1; r < BOARD_ROWS; r++) \

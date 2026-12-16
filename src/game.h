@@ -9,10 +9,11 @@
 #define HIDDEN_ROWS  2                     // buffer rows above the visible field
 #define BOARD_ROWS (BOARD_HEIGHT + HIDDEN_ROWS)   // total grid height
 
-// Pieces spawn inside the hidden rows (above the visible field) and drop into
-// view; a piece that locks entirely above the visible field is a lock out
-// (game over), and a blocked spawn position ends the game too (roadmap
-// item 4). Row indices below are absolute: 0..HIDDEN_ROWS-1 hidden,
+// Pieces spawn inside the hidden rows (above the visible field) and, per the
+// guideline spawn rule, drop one row immediately when possible so they are
+// visible right away; a piece that locks entirely above the visible field is
+// a lock out (game over), and a blocked spawn position ends the game too
+// (roadmap item 4). Row indices below are absolute: 0..HIDDEN_ROWS-1 hidden,
 // HIDDEN_ROWS..BOARD_ROWS-1 visible.
 
 // Lock delay (roadmap item 2): a piece that cannot fall does not lock
