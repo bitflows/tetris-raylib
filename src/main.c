@@ -211,14 +211,15 @@ static void handle_input(App *app, Game *g, float dt) {
     // are pure decisions in flow.c (roadmap item 5); main.c just applies them.
     //
     // Gamepad (roadmap item 14, optional): merged with the keyboard so either
-    // input works. Start maps to both the "start" and "pause" slots -- flow.c
-    // disambiguates by state. Movement/soft-drop merge further below.
+    // input works. Start maps to the start, pause and restart slots -- flow.c
+    // disambiguates by state (game over accepts only the restart slot).
+    // Movement/soft-drop merge further below.
     const int pad = 0;
     const bool pad_ok = IsGamepadAvailable(pad);
     const bool pad_start = pad_ok && IsGamepadButtonPressed(pad, GAMEPAD_BUTTON_MIDDLE_RIGHT);
     FlowActions a = flow_actions(app->flow_state, g->game_over, g->paused,
                                  IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || pad_start,
-                                 IsKeyPressed(KEY_R),
+                                 IsKeyPressed(KEY_R) || pad_start,
                                  IsKeyPressed(KEY_P) || pad_start,
                                  IsKeyPressed(KEY_M));
 

@@ -64,7 +64,7 @@ Gamepad (first connected controller):
 | Rotate CCW      | West face button (X / □)        |
 | Hard drop       | North face button (Y / △)       |
 | Hold            | East face button (B / ◯)        |
-| Pause / start   | Start                           |
+| Pause / start / restart | Start                       |
 
 ## Requirements
 
