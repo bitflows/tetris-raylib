@@ -19,10 +19,17 @@ void settings_set_path(Settings *s, const char *path) {
 }
 
 bool settings_save(Settings *s) {
-    char buf[64];
+    char buf[96];
     int n = snprintf(buf, sizeof(buf), "music=%d\nvolume=%.2f\n",
                      s->music_on ? 1 : 0, (double)s->volume);
     if (n <= 0 || n >= (int)sizeof(buf)) return false;
+    // Window geometry is saved only when a real size was captured (0 means
+    // "not saved", e.g. in test/shot runs that never opened the window).
+    if (s->win_w > 0 && s->win_h > 0) {
+        int m = snprintf(buf + n, sizeof(buf) - (size_t)n, "window=%dx%d+%d+%d\n",
+                         s->win_w, s->win_h, s->win_x, s->win_y);
+        if (m > 0) n += m;
+    }
     const char *p = settings_path(s);
     config_make_parent_dirs(p);
     bool ok = SaveFileData(p, buf, n);
@@ -38,6 +45,7 @@ bool settings_save(Settings *s) {
 void settings_load(Settings *s) {
     s->music_on = true;                    // default: music on (first-run behaviour)
     s->volume = SETTINGS_DEFAULT_VOLUME;   // default: 0.7
+    s->win_w = s->win_h = s->win_x = s->win_y = 0;   // default: geometry not saved
     const char *p = settings_path(s);
     if (!FileExists(p)) return;   // first run: no warning spam
     // Size pre-check: LoadFileData reads the whole file before the parse
@@ -69,6 +77,15 @@ void settings_load(Settings *s) {
                 if (v < 0.0f) v = 0.0f;
                 if (v > 1.0f) v = 1.0f;   // clamp hand-edited/out-of-range values
                 s->volume = v;
+            } else if (strcmp(line, "window") == 0) {
+                int w = 0, h = 0, x = 0, y = 0;
+                if (sscanf(eq + 1, "%d x %d + %d + %d", &w, &h, &x, &y) == 4 &&
+                    w > 0 && w <= 8192 && h > 0 && h <= 8192) {
+                    s->win_w = w;
+                    s->win_h = h;
+                    s->win_x = x;
+                    s->win_y = y;
+                }
             }
         }
         line = nl ? nl + 1 : NULL;

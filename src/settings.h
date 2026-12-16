@@ -15,13 +15,16 @@
 typedef struct {
     bool music_on;              // music preference (M key); default: on
     float volume;               // master volume 0..1; default: 0.7
+    int win_w, win_h;           // last window size (0 = not saved)
+    int win_x, win_y;           // last window position (0,0 = not saved)
     char override_path[1024];   // non-empty -> use instead of config dir
     bool last_save_ok;          // result of the most recent save attempt
 } Settings;
 
 // Load from disk. A missing or unparseable file leaves the defaults
 // (music on, volume 0.7); only keys the module understands are applied, and
-// the volume is clamped to [0, 1].
+// the volume is clamped to [0, 1]. Window geometry keys keep their defaults
+// (0) when missing or out of range.
 void settings_load(Settings *s);
 
 // Persist the current values; returns whether the write reached disk and

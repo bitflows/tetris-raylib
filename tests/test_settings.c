@@ -94,6 +94,23 @@ int main(void) {
     settings_load(&settings);
     CHECK(settings.volume == 0.0f);           // clamped low
 
+    // Window geometry: round-trips through save/load; malformed or
+    // out-of-range values are ignored (fields stay 0 = "not saved").
+    settings.win_w = 1280; settings.win_h = 720;
+    settings.win_x = 100;  settings.win_y = 50;
+    CHECK(settings_save(&settings) == true);
+    settings_load(&settings);
+    CHECK(settings.win_w == 1280 && settings.win_h == 720);
+    CHECK(settings.win_x == 100 && settings.win_y == 50);
+    f = fopen(path, "w");
+    if (f) { fputs("window=abc\nmusic=1\n", f); fclose(f); }
+    settings_load(&settings);
+    CHECK(settings.win_w == 0 && settings.win_h == 0);
+    f = fopen(path, "w");
+    if (f) { fputs("window=99999x100+0+0\n", f); fclose(f); }
+    settings_load(&settings);
+    CHECK(settings.win_w == 0);               // out-of-range size ignored
+
     // A failed write is reported separately: the preference is kept in
     // memory but does not survive a restart when the config dir is
     // unwritable. A regular file blocks the directory portably (a file

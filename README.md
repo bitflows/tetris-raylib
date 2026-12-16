@@ -29,8 +29,8 @@ The gameplay is a classic 10×20 grid; the "3D" is in the presentation — a per
   generated at startup (`M` toggles music)
 - Procedurally generated window icon (a T tetromino) — the build ships with
   no asset files at all
-- Settings persistence: the music preference and master volume are stored in
-  the user config directory and survive restarts
+- Settings persistence: the music preference, master volume and window
+  geometry are stored in the user config directory and survive restarts
 - Horizontal auto-shift (DAS/ARR) for responsive movement
 - Pause and game-over/restart
 - Unit tests for the game logic, scores, settings, audio synthesis and flow

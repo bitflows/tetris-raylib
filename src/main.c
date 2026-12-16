@@ -614,10 +614,14 @@ int main(void) {
     flow_shift_init(&app.left_shift);
     flow_shift_init(&app.right_shift);
 
-    // Window size: the design resolution by default, overridable for tests
-    // (TETRIS_WINDOW=WxH). The window is resizable (roadmap item 13): the
-    // render targets follow the framebuffer size and the 2D HUD scales by the
-    // HiDPI factor, so any window size renders correctly.
+    // Settings load before the window is created: the saved geometry is an
+    // input to the initial window size (roadmap item 14).
+    settings_load(&app.settings);
+
+    // Window size: the design resolution by default, then the saved geometry
+    // if present, then the TETRIS_WINDOW=WxH test override (highest priority).
+    // The window is resizable: the render targets follow the framebuffer size
+    // and the 2D HUD scales by the HiDPI factor, so any size renders correctly.
     int win_w = SCREEN_W, win_h = SCREEN_H;
     const char *win_arg = getenv("TETRIS_WINDOW");
     if (win_arg) {
@@ -628,10 +632,18 @@ int main(void) {
         } else {
             printf("TETRIS_WINDOW: bad value \"%s\" -- using %dx%d\n", win_arg, win_w, win_h);
         }
+    } else if (app.settings.win_w > 0 && app.settings.win_w <= 8192 &&
+               app.settings.win_h > 0 && app.settings.win_h <= 8192) {
+        win_w = app.settings.win_w;
+        win_h = app.settings.win_h;
     }
     InitWindow(win_w, win_h, "Tetris 3D");
     set_window_icon();
     SetWindowMinSize(640, 360);   // below this the HUD gets cramped
+    // Restore the saved window position (roadmap item 14). (0,0) counts as
+    // "not saved": the window manager places the window itself then.
+    if (app.settings.win_x != 0 || app.settings.win_y != 0)
+        SetWindowPosition(app.settings.win_x, app.settings.win_y);
     SetTargetFPS(60);
     SetExitKey(KEY_ESCAPE);
     // Scripted screenshot mode (roadmap item 8): seed the RNG *before* the
@@ -642,7 +654,6 @@ int main(void) {
     // Gradient/starfield: the gradient is a 1-px-wide texture stretched at draw
     // time, so it adapts to any window size; seed it at the current resolution.
     render3d_init_background(&app.r3d, GetRenderWidth(), GetRenderHeight());
-    settings_load(&app.settings);
     audio_init(&app.audio);
     // Respect the persisted music preference (roadmap item 14): audio_init
     // starts playback, so this pauses it when the saved setting says off
@@ -705,6 +716,17 @@ int main(void) {
             render_composite(&app, &game, time, app.flow_state == FLOW_MENU,
                              &view, camera);
         }
+    }
+
+    // Persist window geometry on a normal exit (roadmap item 14). Shot mode
+    // keeps its fixed test geometry and does not overwrite the saved values.
+    if (!shot_path) {
+        app.settings.win_w = GetScreenWidth();
+        app.settings.win_h = GetScreenHeight();
+        Vector2 pos = GetWindowPosition();
+        app.settings.win_x = (int)pos.x;
+        app.settings.win_y = (int)pos.y;
+        settings_save(&app.settings);
     }
 
     audio_shutdown(&app.audio);
