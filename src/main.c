@@ -162,6 +162,12 @@ static void take_screenshot(App *app) {
 }
 
 static void handle_input(App *app, Game *g, float dt) {
+    // Fullscreen toggle works in every state (roadmap item 14): the render
+    // targets follow the framebuffer size via view_update() each frame.
+    if (IsKeyPressed(KEY_F11) ||
+        (IsKeyPressed(KEY_ENTER) && IsKeyDown(KEY_LEFT_ALT)))
+        ToggleFullscreen();
+
     // The menu -> play -> game-over flow, the pause rules and the music rules
     // are pure decisions in flow.c (roadmap item 5); main.c just applies them.
     FlowActions a = flow_actions(app->flow_state, g->game_over, g->paused,
