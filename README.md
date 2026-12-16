@@ -20,6 +20,9 @@ The gameplay is a classic 10×20 grid; the "3D" is in the presentation — a per
   the title screen; the game-over screen reports NEW BEST! for first place
   and TOP 5! for other placements (and flags an unwritable config dir)
 - 3D playfield: tray, colored cubes, ghost piece, next-piece preview
+- Resizable window (min 640×360): the scene renders at the window's full
+  framebuffer resolution with the correct camera aspect, and the HUD scales
+  on HiDPI displays so it keeps its designed size
 - Particle bursts, camera shake, and a screen flash on line clears
 - Procedurally synthesized sound effects and a full ~20 s Korobeiniki music
   arrangement (lead, bass, drums) — no audio asset files, everything is
@@ -86,11 +89,14 @@ CI additionally enforces two presentation-level gates:
   session; `tools/check_coverage.py` fails the build if any module drops
   below its line-coverage minimum.
 - **Screenshot regression**: a deterministic in-game scenario (`TETRIS_SHOT`)
-  renders under Xvfb and the frame is compared against
-  `tests/reference/screenshot.png` (`TETRIS_DIFF`). Regenerate the reference
-  after an intentional rendering change with:
+  renders under Xvfb and the frame is compared against a checked-in
+  reference with `TETRIS_DIFF` — including a resized-window frame at
+  960×540 (`TETRIS_WINDOW` overrides the initial window size). Regenerate
+  the references after an intentional rendering change with:
   ```sh
   TETRIS_SHOT=tests/reference/screenshot.png xvfb-run -a ./build/tetris
+  TETRIS_WINDOW=960x540 TETRIS_SHOT=tests/reference/screenshot_resized.png \
+    xvfb-run -a ./build/tetris
   ```
 
 ## Project layout

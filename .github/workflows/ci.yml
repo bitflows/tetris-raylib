@@ -67,6 +67,10 @@ jobs:
           # checked-in reference (roadmap item 8). The diff pass is CPU-only.
           TETRIS_SHOT=shot.png xvfb-run -a ./build/tetris
           TETRIS_DIFF=tests/reference/screenshot.png,shot.png ./build/tetris
+          # Resize regression (roadmap item 13): a different window size must
+          # render deterministically and match its own checked-in reference.
+          TETRIS_WINDOW=960x540 TETRIS_SHOT=shot_small.png xvfb-run -a ./build/tetris
+          TETRIS_DIFF=tests/reference/screenshot_resized.png,shot_small.png ./build/tetris
 
   sanitizers:
     name: ASan/UBSan (Linux)
