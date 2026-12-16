@@ -12,6 +12,7 @@
 #include <string.h>
 #include <time.h>
 #include <math.h>
+#include <stdint.h>
 
 #define SCREEN_W 1280
 #define SCREEN_H 720
@@ -680,10 +681,52 @@ static int run_image_diff(const char *arg) {
     return rc;
 }
 
+// TETRIS_INSPECT=<path>: load a PNG and print "inspect: WxH colors=N". The
+// distinct-color count is a cheap blank-frame detector (a frame that never
+// rendered has ~1 color). CPU-only, no window; used by CI to verify the F2
+// screenshot after a live window resize. Returns the exit code.
+static int cmp_u32(const void *a, const void *b) {
+    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return (x > y) - (x < y);
+}
+
+static int run_image_inspect(const char *path) {
+    Image img = LoadImage(path);
+    if (img.data == NULL) {
+        printf("inspect: cannot load %s\n", path);
+        return 1;
+    }
+    int npix = img.width * img.height;
+    uint32_t *words = (uint32_t *)malloc((size_t)npix * sizeof(uint32_t));
+    if (!words) {
+        printf("inspect: out of memory\n");
+        UnloadImage(img);
+        return 1;
+    }
+    for (int i = 0; i < npix; i++) {
+        const Color c = ((const Color *)img.data)[i];   // void* arithmetic is
+                                                        // not standard C
+        words[i] = ((uint32_t)c.r << 24) | ((uint32_t)c.g << 16) |
+                   ((uint32_t)c.b << 8) | (uint32_t)c.a;
+    }
+    qsort(words, (size_t)npix, sizeof(uint32_t), cmp_u32);
+    int colors = npix > 0 ? 1 : 0;
+    for (int i = 1; i < npix; i++)
+        if (words[i] != words[i - 1]) colors++;
+    free(words);
+    printf("inspect: %dx%d colors=%d\n", img.width, img.height, colors);
+    UnloadImage(img);
+    return 0;
+}
+
 int main(void) {
     // Image comparison mode (screenshot test): CPU-only, no window needed.
     const char *diff_arg = getenv("TETRIS_DIFF");
     if (diff_arg) return run_image_diff(diff_arg);
+
+    // Image inspection mode (F2 verification): CPU-only, no window needed.
+    const char *inspect_arg = getenv("TETRIS_INSPECT");
+    if (inspect_arg) return run_image_inspect(inspect_arg);
 
     // The one App instance for the whole run (roadmap item 9): zeroed, then
     // the pieces that need explicit setup (menu state, shift timers).

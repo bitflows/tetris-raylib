@@ -157,6 +157,59 @@ jobs:
           TETRIS_WINDOW=960x540 TETRIS_SHOT=shot_small.png xvfb-run -a ./build/tetris
           TETRIS_DIFF=tests/reference/screenshot_resized.png,shot_small.png ./build/tetris
 
+      - name: Live resize + F2 screenshot (Linux)
+        if: runner.os == 'Linux'
+        env:
+          TETRIS_EXIT_AFTER: "7"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          # The screenshot suite launches at fixed sizes; this drives the real
+          # interactive path (review round 3): resize an open window during
+          # play, capture with the actual F2 shortcut, and verify the PNG has
+          # the resized dimensions and real rendered content (blank-frame
+          # detection via the distinct-color count).
+          rm -rf /tmp/tetris_f2 && mkdir -p /tmp/tetris_f2
+          xvfb-run -a bash -c '
+            set -e
+            XDG_CONFIG_HOME=/tmp/tetris_f2 TETRIS_TRACE=1 ./build/tetris > game.log 2>&1 &
+            pid=$!
+            sleep 1.5
+            WIN=$(xdotool search --name "Tetris 3D" | head -1)
+            xdotool windowfocus --sync "$WIN"
+            # Enter starts play (keys held across frames: see the smoke step).
+            xdotool keydown --window "$WIN" Return; sleep 0.15; xdotool keyup --window "$WIN" Return
+            deadline=$(( $(date +%s) + 3 ))
+            while [ "$(date +%s)" -lt "$deadline" ] && ! grep -q "trace: state=play" game.log 2>/dev/null; do
+              sleep 0.1
+            done
+            grep -q "trace: state=play" game.log || { echo "FAIL: Enter did not start play"; exit 1; }
+            # A hard drop puts locked cells on the board so the capture has
+            # real content.
+            xdotool keydown --window "$WIN" space; sleep 0.15; xdotool keyup --window "$WIN" space
+            sleep 0.4
+            # Resize the open window during play.
+            xdotool windowsize "$WIN" 900 600
+            sleep 1.0
+            # The real F2 shortcut (deferred capture after EndDrawing).
+            xdotool keydown --window "$WIN" F2; sleep 0.15; xdotool keyup --window "$WIN" F2
+            sleep 0.6
+            wait "$pid"
+          '
+          OUT=$(TETRIS_INSPECT=/tmp/tetris_f2/tetris3d/screenshot.png ./build/tetris)
+          echo "$OUT"
+          W=$(echo "$OUT" | sed -n "s/inspect: \([0-9]*\)x.*/\1/p")
+          H=$(echo "$OUT" | sed -n "s/inspect: [0-9]*x\([0-9]*\).*/\1/p")
+          C=$(echo "$OUT" | sed -n "s/.*colors=\([0-9]*\)/\1/p")
+          if [ "$W" != 900 ] || [ "$H" != 600 ]; then
+            echo "FAIL: expected 900x600 after resize, got ${W}x${H}"
+            exit 1
+          fi
+          if [ "$C" -lt 16 ]; then
+            echo "FAIL: only $C colors -- the captured frame looks blank"
+            exit 1
+          fi
+          echo "F2 after live resize OK: ${W}x${H}, $C colors"
+
   sanitizers:
     name: ASan/UBSan (Linux)
     runs-on: ubuntu-latest
@@ -264,6 +317,8 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           TETRIS_SHOT=shot.png xvfb-run -a ./build/tetris
+          # Also exercise the inspect mode headlessly (covers its branch).
+          TETRIS_INSPECT=shot.png ./build/tetris
 
       - name: Enforce per-module coverage minimums
         run: |
