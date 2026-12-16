@@ -217,8 +217,12 @@ static void handle_input(App *app, Game *g, float dt) {
     const int pad = 0;
     const bool pad_ok = IsGamepadAvailable(pad);
     const bool pad_start = pad_ok && IsGamepadButtonPressed(pad, GAMEPAD_BUTTON_MIDDLE_RIGHT);
+    // Alt+Enter is the fullscreen combo only: without the Alt exclusion the
+    // Enter press also counted as "start" and began the game from the title
+    // screen in the same frame it toggled fullscreen.
+    const bool enter_start = IsKeyPressed(KEY_ENTER) && !IsKeyDown(KEY_LEFT_ALT);
     FlowActions a = flow_actions(app->flow_state, g->game_over, g->paused,
-                                 IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || pad_start,
+                                 enter_start || IsKeyPressed(KEY_SPACE) || pad_start,
                                  IsKeyPressed(KEY_R) || pad_start,
                                  IsKeyPressed(KEY_P) || pad_start,
                                  IsKeyPressed(KEY_M));
