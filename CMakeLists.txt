@@ -60,6 +60,7 @@ add_executable(tetris
     src/scores.c
     src/flow.c
     src/config.c
+    src/settings.c
 )
 target_link_libraries(tetris PRIVATE raylib)
 target_include_directories(tetris PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -108,13 +109,25 @@ add_executable(test_flow
 target_include_directories(test_flow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 # ---------------------------------------------------------------------------
+# Unit tests for the settings module (injects a temp path; links raylib for its
+# file IO but needs no window/display).
+# ---------------------------------------------------------------------------
+add_executable(test_settings
+    tests/test_settings.c
+    src/settings.c
+    src/config.c
+)
+target_link_libraries(test_settings PRIVATE raylib)
+target_include_directories(test_settings PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+# ---------------------------------------------------------------------------
 # Warnings + hardening for our own targets -- one shared helper instead of the
 # same flag list repeated per target (roadmap item 10). raylib is fetched with
 # its own settings and keeps full warnings apart from the two benign silencing
 # flags near the top of this file.
 # ---------------------------------------------------------------------------
 include(cmake/tetris_target.cmake)
-set(TETRIS_TARGETS tetris test_logic test_scores test_audio test_flow)
+set(TETRIS_TARGETS tetris test_logic test_scores test_settings test_audio test_flow)
 foreach(tgt IN LISTS TETRIS_TARGETS)
     tetris_target_flags(${tgt})
 endforeach()
@@ -122,6 +135,7 @@ endforeach()
 enable_testing()
 add_test(NAME logic COMMAND test_logic)
 add_test(NAME scores COMMAND test_scores)
+add_test(NAME settings COMMAND test_settings)
 add_test(NAME audio COMMAND test_audio)
 add_test(NAME flow COMMAND test_flow)
 
@@ -133,9 +147,12 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     src/render3d.c
     src/audio.c
     src/scores.c
+    src/settings.c
+    src/config.c
     src/flow.c
     tests/test_logic.c
     tests/test_scores.c
+    tests/test_settings.c
     tests/test_audio.c
     tests/test_flow.c
     cmake/tetris_target.cmake

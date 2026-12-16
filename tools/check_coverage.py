@@ -21,6 +21,8 @@ MINIMUMS = {
     "tetromino.c": 95,   # pure data/rotation: fully covered by test_logic
     "flow.c": 95,        # pure flow logic: fully covered by test_flow
     "scores.c": 80,      # test_scores + game-over smoke paths
+    "settings.c": 80,    # test_settings + music-toggle smoke path
+    "config.c": 80,      # shared plumbing: exercised via scores/settings tests
     "audio.c": 35,       # degraded path on CI (no audio device); synthesis
                          # verified via audio_song_stats in test_audio
     "main.c": 60,        # covered by the xvfb smoke run (input/HUD/flow)

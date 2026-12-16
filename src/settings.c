@@ -1,0 +1,72 @@
+#include "settings.h"
+#include "config.h"
+#include "raylib.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#if !defined(_WIN32)
+#include <sys/stat.h>   // chmod: owner-only settings file (docs/SECURITY.md S4b)
+#endif
+
+static const char *settings_path(const Settings *s) {
+    static char path[1024];
+    config_resolve_path(path, sizeof(path), s->override_path, "tetris3d/settings.txt");
+    return path;
+}
+
+void settings_set_path(Settings *s, const char *path) {
+    config_copy_str(s->override_path, sizeof(s->override_path), path ? path : "");
+}
+
+bool settings_save(Settings *s) {
+    char buf[64];
+    int n = snprintf(buf, sizeof(buf), "music=%d\n", s->music_on ? 1 : 0);
+    if (n <= 0 || n >= (int)sizeof(buf)) return false;
+    const char *p = settings_path(s);
+    config_make_parent_dirs(p);
+    bool ok = SaveFileData(p, buf, n);
+#if !defined(_WIN32)
+    // Owner-only permissions (docs/SECURITY.md S4b, belt-and-braces): other
+    // local users/processes need no read access to a music preference.
+    if (ok) chmod(p, 0600);
+#endif
+    s->last_save_ok = ok;
+    return ok;
+}
+
+void settings_load(Settings *s) {
+    s->music_on = true;   // default: music on (first-run behaviour)
+    const char *p = settings_path(s);
+    if (!FileExists(p)) return;   // first run: no warning spam
+    // Size pre-check: LoadFileData reads the whole file before the parse
+    // clamp, so a hostile multi-GB settings.txt would spike memory
+    // (docs/SECURITY.md S4a, same rationale as scores_load).
+    int size = GetFileLength(p);
+    if (size <= 0 || size > 4096) return;
+    unsigned char *data = LoadFileData(p, &size);
+    if (!data) return;
+    char buf[256];
+    if (size > (int)sizeof(buf) - 1) size = (int)sizeof(buf) - 1;
+    memcpy(buf, data, (size_t)size);
+    buf[size] = '\0';
+    UnloadFileData(data);
+
+    // key=value lines; only "music" is understood, anything else is ignored
+    // (forward compatibility with future settings keys).
+    char *line = buf;
+    while (line && *line) {
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = '\0';
+        char *eq = strchr(line, '=');
+        if (eq) {
+            *eq = '\0';
+            if (strcmp(line, "music") == 0)
+                s->music_on = (strtol(eq + 1, NULL, 10) != 0);
+        }
+        line = nl ? nl + 1 : NULL;
+    }
+}
+
+bool settings_last_save_ok(const Settings *s) {
+    return s->last_save_ok;
+}

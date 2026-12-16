@@ -3,6 +3,7 @@
 #include "render3d.h"
 #include "audio.h"
 #include "scores.h"
+#include "settings.h"
 #include "tetromino.h"
 #include "flow.h"
 #include <stdio.h>
@@ -115,6 +116,7 @@ typedef struct {
     ScoresPlacement placement;          // last game's leaderboard result
     bool save_ok;                       // whether that placement's score persisted
     Scores scores;                      // high-score table
+    Settings settings;                  // persisted user settings (music preference)
     Audio audio;                        // audio device/sounds/music
     Render3D r3d;                       // renderer state
 } App;
@@ -150,7 +152,13 @@ static void handle_input(App *app, Game *g, float dt) {
     // (and start_game resumes it), matching the old inline ordering.
     if (a.music_stop) audio_music_stop(&app->audio);
     if (a.music_resume) audio_music_resume(&app->audio);
-    if (a.music_toggle) audio_toggle_music(&app->audio);
+    if (a.music_toggle) {
+        audio_toggle_music(&app->audio);
+        // Persist the preference (roadmap item 14): the Audio context holds
+        // it for this session; settings mirrors it to disk.
+        app->settings.music_on = app->audio.music_on;
+        settings_save(&app->settings);
+    }
 
     if (a.toggled_pause) g->paused = !g->paused;
     if (a.start_game) {
@@ -556,7 +564,12 @@ int main(void) {
     // Gradient/starfield: the gradient is a 1-px-wide texture stretched at draw
     // time, so it adapts to any window size; seed it at the current resolution.
     render3d_init_background(&app.r3d, GetRenderWidth(), GetRenderHeight());
+    settings_load(&app.settings);
     audio_init(&app.audio);
+    // Respect the persisted music preference (roadmap item 14): audio_init
+    // starts playback, so this pauses it when the saved setting says off
+    // (idempotent no-op when it says on).
+    audio_music_set(&app.audio, app.settings.music_on);
     scores_load(&app.scores);
     app.glow_off = (getenv("NOGLOW") != NULL);   // hoisted: was re-read every frame
     // Optional graceful self-exit for smoke tests / coverage runs: close the

@@ -27,9 +27,12 @@ The gameplay is a classic 10×20 grid; the "3D" is in the presentation — a per
 - Procedurally synthesized sound effects and a full ~20 s Korobeiniki music
   arrangement (lead, bass, drums) — no audio asset files, everything is
   generated at startup (`M` toggles music)
+- Settings persistence: the music preference is stored in the user config
+  directory and survives restarts
 - Horizontal auto-shift (DAS/ARR) for responsive movement
 - Pause and game-over/restart
-- Unit tests for the game logic, scores, audio synthesis and flow rules
+- Unit tests for the game logic, scores, settings, audio synthesis and flow
+  rules
 
 ## Controls
 
@@ -112,11 +115,14 @@ src/
   render3d.h/.c # 3D scene: tray, cubes, ghost, particles, camera shake
   audio.h/.c    # procedural SFX + the full Korobeiniki arrangement
   scores.h/.c   # persistent high-score table (top 5)
+  settings.h/.c # persistent user settings (music preference)
+  config.h/.c   # shared config-dir/file plumbing for scores + settings
   flow.h/.c     # menu/play/game-over flow, pause & music rules,
                 # DAS/ARR timing (pure logic)
 tests/
   test_logic.c  # unit tests for the logic modules (incl. fuzz invariants)
   test_scores.c # unit tests for the scores table (injected temp path)
+  test_settings.c # unit tests for the settings store (injected temp path)
   test_audio.c  # audio lifecycle + direct song-synthesis verification
   test_flow.c   # unit tests for the flow rules and DAS/ARR timing
   reference/    # reference frame for the screenshot regression test

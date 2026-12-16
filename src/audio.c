@@ -480,17 +480,25 @@ void audio_clear(Audio *a, int lines) {
 
 void audio_game_over(Audio *a) { if (a->ready) PlaySound(a->snd_over); }
 
-void audio_toggle_music(Audio *a) {
-    if (!a->ready) return;
-    a->music_on = !a->music_on;
-    if (!a->music_ok) return;     // no valid stream: just remember the preference
-    if (a->music_on) {
-        ResumeMusicStream(a->music);
-        a->music_playing = true;
-    } else {
+void audio_music_set(Audio *a, bool on) {
+    a->music_on = on;
+    if (!a->ready || !a->music_ok) return;   // no device/stream: just remember the preference
+    // Idempotent: only act on an actual state change, so callers can apply
+    // the preference unconditionally (e.g. at startup, right after playback
+    // may already have begun).
+    if (on) {
+        if (!a->music_playing) {
+            ResumeMusicStream(a->music);
+            a->music_playing = true;
+        }
+    } else if (a->music_playing) {
         PauseMusicStream(a->music);
         a->music_playing = false;
     }
+}
+
+void audio_toggle_music(Audio *a) {
+    audio_music_set(a, !a->music_on);
 }
 
 void audio_music_stop(Audio *a) {

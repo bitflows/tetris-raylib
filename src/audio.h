@@ -46,7 +46,11 @@ void audio_clear(Audio *a, int lines); // rising chime, pitched by the number of
 void audio_game_over(Audio *a);
 
 // Music control (M key / pause / game-over transitions).
-void audio_toggle_music(Audio *a);
+// Set the music preference explicitly (callers persist it across sessions):
+// pauses or resumes the stream accordingly. With no device/stream available
+// the preference is still recorded, so it survives to the next run.
+void audio_music_set(Audio *a, bool on);
+void audio_toggle_music(Audio *a);   // flip the preference
 void audio_music_stop(Audio *a);
 void audio_music_resume(Audio *a);
 
