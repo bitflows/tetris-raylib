@@ -46,6 +46,7 @@ The gameplay is a classic 10×20 grid; the "3D" is in the presentation — a per
 | Hold piece      | `C` or `Shift`                |
 | Pause           | `P`                           |
 | Toggle music    | `M`                           |
+| Save screenshot | `F2` (PNG in the config dir)  |
 | Restart (after game over) | `R`               |
 | Quit            | `Esc`                         |
 

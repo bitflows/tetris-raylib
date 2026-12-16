@@ -6,6 +6,7 @@
 #include "settings.h"
 #include "tetromino.h"
 #include "flow.h"
+#include "config.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -118,6 +119,8 @@ typedef struct {
     Scores scores;                      // high-score table
     Settings settings;                  // persisted user settings (music preference)
     Audio audio;                        // audio device/sounds/music
+    float shot_toast;                   // F2 screenshot toast timer (seconds)
+    char shot_msg[1088];                // toast message: holds the full config path
     Render3D r3d;                       // renderer state
 } App;
 
@@ -137,6 +140,25 @@ static void start_game(App *app, Game *g) {
     render3d_reset_fx(&app->r3d);
     app->flow_state = FLOW_PLAY;
     audio_music_resume(&app->audio);
+}
+
+// F2 (roadmap item 14): save the current frame as a PNG in the config dir.
+// The toast reports success or failure for ~2.5 s afterwards. Screenshots
+// always use the real config dir (settings override injection is for the
+// settings file itself, not for screenshots).
+static void take_screenshot(App *app) {
+    char path[1024];
+    config_resolve_path(path, sizeof(path), NULL, "tetris3d/screenshot.png");
+    config_make_parent_dirs(path);   // ExportImage does not create dirs
+    Image img = LoadImageFromScreen();
+    bool ok = false;
+    if (img.data != NULL) {
+        ok = ExportImage(img, path);
+        UnloadImage(img);
+    }
+    if (ok) snprintf(app->shot_msg, sizeof(app->shot_msg), "Screenshot saved: %s", path);
+    else    snprintf(app->shot_msg, sizeof(app->shot_msg), "Screenshot failed");
+    app->shot_toast = 2.5f;
 }
 
 static void handle_input(App *app, Game *g, float dt) {
@@ -201,6 +223,7 @@ static void handle_input(App *app, Game *g, float dt) {
     bool hard_pressed = IsKeyPressed(KEY_SPACE);
     game_drop_inputs(g, soft_down, soft_pressed, hard_pressed, &app->soft_drop_timer, dt);
     if (hard_pressed) audio_drop(&app->audio);
+    if (IsKeyPressed(KEY_F2)) take_screenshot(app);
 }
 
 // ----- 2D HUD -----
@@ -397,6 +420,14 @@ static void render_composite(App *app, Game *g, float time, bool show_menu,
                 DrawRectangle(0, 0, sw, sh, Fade(WHITE, app->flash * 0.6f));
             draw_hud(g, sw, sh, ui);
             draw_overlays(app, g, sw, sh, ui);
+            // F2 toast (roadmap item 14): solid for 1.5 s, then fades out.
+            if (app->shot_toast > 0.0f) {
+                float a = app->shot_toast > 1.0f ? 1.0f : app->shot_toast;
+                int tf = (int)(16.0f * ui);
+                const char *m = app->shot_msg;
+                DrawText(m, sw / 2 - MeasureText(m, tf) / 2,
+                         sh - (int)(56.0f * ui), tf, Fade(RAYWHITE, a));
+            }
         }
     EndDrawing();
 }
@@ -619,6 +650,7 @@ int main(void) {
                 app.flash -= dt * 1.6f;
                 if (app.flash < 0.0f) app.flash = 0.0f;
             }
+            if (app.shot_toast > 0.0f) app.shot_toast -= dt;
             if (!game.paused) render3d_update_particles(&app.r3d, dt);
             camera = render3d_camera(&app.r3d, dt);
             render_composite(&app, &game, time, app.flow_state == FLOW_MENU,
