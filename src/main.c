@@ -187,6 +187,20 @@ static void take_screenshot(App *app) {
     app->toast_timer = 2.5f;
 }
 
+// True if (x, y) lies inside any connected monitor's bounds. Monitor queries
+// need the window to exist, so this is only called after InitWindow: it keeps
+// a restored window from opening off-screen (e.g. after unplugging a monitor).
+static bool position_on_monitors(int x, int y) {
+    int n = GetMonitorCount();
+    for (int m = 0; m < n; m++) {
+        Vector2 pos = GetMonitorPosition(m);
+        if (x >= (int)pos.x && x < (int)pos.x + GetMonitorWidth(m) &&
+            y >= (int)pos.y && y < (int)pos.y + GetMonitorHeight(m))
+            return true;
+    }
+    return false;
+}
+
 static void handle_input(App *app, Game *g, float dt) {
     // Fullscreen toggle works in every state (roadmap item 14): the render
     // targets follow the framebuffer size via view_update() each frame.
@@ -679,8 +693,11 @@ int main(void) {
     set_window_icon();
     SetWindowMinSize(640, 360);   // below this the HUD gets cramped
     // Restore the saved window position (roadmap item 14). (0,0) counts as
-    // "not saved": the window manager places the window itself then.
-    if (app.settings.win_x != 0 || app.settings.win_y != 0)
+    // "not saved": the window manager places the window itself then. The
+    // saved position must lie on one of the connected monitors, else the
+    // window could open off-screen.
+    if ((app.settings.win_x != 0 || app.settings.win_y != 0) &&
+        position_on_monitors(app.settings.win_x, app.settings.win_y))
         SetWindowPosition(app.settings.win_x, app.settings.win_y);
     SetTargetFPS(60);
     SetExitKey(KEY_ESCAPE);
@@ -763,8 +780,10 @@ int main(void) {
     }
 
     // Persist window geometry on a normal exit (roadmap item 14). Shot mode
-    // keeps its fixed test geometry and does not overwrite the saved values.
-    if (!shot_path) {
+    // keeps its fixed test geometry; quitting while fullscreen would save the
+    // fullscreen size as the windowed size, so skip the save then (the last
+    // windowed geometry stays on disk).
+    if (!shot_path && !IsWindowFullscreen()) {
         app.settings.win_w = GetScreenWidth();
         app.settings.win_h = GetScreenHeight();
         Vector2 pos = GetWindowPosition();
