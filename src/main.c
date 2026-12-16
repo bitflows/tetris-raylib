@@ -135,6 +135,7 @@ typedef struct {
     float flash;                        // line-clear screen flash timer (seconds)
     bool was_over;                      // previous game_over state (death-event edge)
     bool glow_off;                      // NOGLOW env: skip bloom composite (read once)
+    bool trace;                         // TETRIS_TRACE env: event trace on stdout
     FlowState flow_state;               // menu / play
     ScoresPlacement placement;          // last game's leaderboard result
     bool save_ok;                       // whether that placement's score persisted
@@ -153,6 +154,17 @@ static unsigned int game_seed(void) {
     return (unsigned int)time(NULL) ^ (unsigned int)(GetTime() * 1000.0f);
 }
 
+// Optional event trace (TETRIS_TRACE=1): state-relevant events go to stdout,
+// flushed immediately, so the CI smoke can assert outcomes (Enter starts
+// play, a hard drop locks, game over, restart) instead of only "exited
+// cleanly". Off by default; one fixed-format line per event.
+static void trace_event(App *app, const char *line) {
+    if (app->trace) {
+        fputs(line, stdout);
+        fflush(stdout);
+    }
+}
+
 static void start_game(App *app, Game *g) {
     game_init(g, game_seed());
     app->seen_serial = g->lock_serial;
@@ -163,6 +175,7 @@ static void start_game(App *app, Game *g) {
     render3d_reset_fx(&app->r3d);
     app->flow_state = FLOW_PLAY;
     audio_music_resume(&app->audio);
+    trace_event(app, "trace: state=play\n");
 }
 
 // F2 (roadmap item 14): save the current frame as a PNG in the config dir.
@@ -227,7 +240,10 @@ static void handle_input(App *app, Game *g, float dt) {
 
     // Fullscreen toggle works in every state (roadmap item 14): the render
     // targets follow the framebuffer size via view_update() each frame.
-    if (map.fullscreen) ToggleFullscreen();
+    if (map.fullscreen) {
+        ToggleFullscreen();
+        trace_event(app, "trace: fullscreen\n");
+    }
 
     // F2 (roadmap item 14): request a screenshot; the capture runs after
     // EndDrawing (see the main loop). Works in every state, like the other
@@ -447,6 +463,10 @@ static void draw_overlays(App *app, const Game *g, int w, int h, float s) {
 static void consume_lock_event(App *app, Game *g) {
     if (g->lock_serial != app->seen_serial) {
         app->seen_serial = g->lock_serial;
+        char buf[64];
+        snprintf(buf, sizeof(buf), "trace: lock serial=%d cleared=%d\n",
+                 g->lock_serial, g->last_cleared);
+        trace_event(app, buf);
         render3d_shake(&app->r3d, 0.10f);
         if (g->last_cleared > 0) {
             audio_clear(&app->audio, g->last_cleared);
@@ -670,6 +690,7 @@ int main(void) {
     App app;
     memset(&app, 0, sizeof(app));
     app.flow_state = FLOW_MENU;
+    app.trace = getenv("TETRIS_TRACE") != NULL;   // CI smoke assertions
     flow_shift_init(&app.left_shift);
     flow_shift_init(&app.right_shift);
 
@@ -766,6 +787,9 @@ int main(void) {
                 audio_game_over(&app.audio);
                 app.placement = scores_record(&app.scores, game.score);
                 app.save_ok = scores_last_save_ok(&app.scores);
+                char buf[64];
+                snprintf(buf, sizeof(buf), "trace: gameover score=%d\n", game.score);
+                trace_event(&app, buf);
             }
             app.was_over = game.game_over;
             if (app.flash > 0.0f) {

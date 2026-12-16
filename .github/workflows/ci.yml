@@ -41,28 +41,106 @@ jobs:
       - name: Smoke-run under virtual display (Linux)
         if: runner.os == 'Linux'
         env:
-          TETRIS_EXIT_AFTER: "4"
+          TETRIS_EXIT_AFTER: "15"
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           # xdotool needs the SAME X display as the game: wrapping only the
           # game process in xvfb-run left the driver commands without a
-          # DISPLAY, so no keys were ever sent (and set -e inside makes that
-          # failure loud instead of silent).
+          # DISPLAY, so no keys were ever sent (set -e inside makes that
+          # failure loud instead of silent). With TETRIS_TRACE=1 the game
+          # prints state events to stdout, so this step asserts outcomes, not
+          # just a clean exit (review round 3): Alt+Enter stays on the menu,
+          # Enter starts play, a hard drop locks, topping out reaches game
+          # over, and R restarts a fresh game.
           xvfb-run -a bash -c '
             set -e
-            ./build/tetris &
+            # wait_trace <pattern> [seconds]: poll the game log until the
+            # pattern shows up; fail the step on timeout (the trace is
+            # flushed per event, so this only waits for real delivery).
+            wait_trace() {
+              local deadline=$(( $(date +%s) + ${2:-3} ))
+              while [ "$(date +%s)" -lt "$deadline" ]; do
+                grep -q "$1" smoke.log 2>/dev/null && return 0
+                sleep 0.1
+              done
+              return 1
+            }
+            # Key delivery under load: raylib samples key edges per frame and
+            # xdotool'"'"'s key press+release gap is only milliseconds, so a fast
+            # tap can bunch into a single frame and be missed entirely. Hold
+            # each key down across several frames instead.
+            tap() {
+              xdotool keydown --window "$WIN" "$1"
+              sleep "${2:-0.15}"
+              xdotool keyup --window "$WIN" "$1"
+            }
+            tap_alt_enter() {
+              xdotool keydown --window "$WIN" alt
+              sleep 0.05
+              xdotool keydown --window "$WIN" Return
+              sleep 0.15
+              xdotool keyup --window "$WIN" Return
+              sleep 0.05
+              xdotool keyup --window "$WIN" alt
+            }
+            # press_and_wait <chord> <pattern> [timeout]: chord is a keysym
+            # (tapped) or "altenter"; one retry on timeout, then fail loudly.
+            press_and_wait() {
+              local attempt
+              for attempt in 1 2; do
+                if [ "$1" = "altenter" ]; then tap_alt_enter; else tap "$1"; fi
+                if wait_trace "$2" "${3:-3}"; then return 0; fi
+              done
+              echo "FAIL: key $1 never produced: $2"
+              return 1
+            }
+            TETRIS_TRACE=1 ./build/tetris > smoke.log 2>&1 &
             pid=$!
             sleep 1.5
             WIN=$(xdotool search --name "Tetris 3D" | head -1)
             xdotool windowfocus --sync "$WIN"
-            xdotool key --window "$WIN" m Return
-            sleep 0.5
-            xdotool key --window "$WIN" Left Up space
-            # The game closes itself after 4 s (TETRIS_EXIT_AFTER) and exercises
-            # the input paths above. A crash fails via wait'"'"'s exit code; a hang
-            # fails via the job timeout.
+            # Alt+Enter on the menu: fullscreen only, must not start the game.
+            press_and_wait altenter "trace: fullscreen"
+            if grep -q "trace: state=play" smoke.log; then
+              echo "FAIL: Alt+Enter started the game from the menu"
+              exit 1
+            fi
+            tap_alt_enter    # back to windowed
+            sleep 0.3
+            # Enter starts play.
+            press_and_wait Return "trace: state=play"
+            # Hard drop locks a piece.
+            press_and_wait space "trace: lock"
+            # Stack pieces in the spawn column until the tower tops out
+            # (early-exit once game over shows up).
+            for i in $(seq 1 24); do
+              grep -q "trace: gameover" smoke.log 2>/dev/null && break
+              tap space
+            done
+            if ! wait_trace "trace: gameover" 5; then
+              echo "FAIL: 24 hard drops never topped out"
+              exit 1
+            fi
+            # R restarts a fresh game: a second state=play line appears. The
+            # pattern already exists from the first start, so poll the COUNT,
+            # not a single match; retry the tap once on timeout.
+            for attempt in 1 2; do
+              tap r
+              deadline=$(( $(date +%s) + 3 ))
+              while [ "$(date +%s)" -lt "$deadline" ] &&
+                    [ "$(grep -c "trace: state=play" smoke.log)" -lt 2 ]; do
+                sleep 0.1
+              done
+              if [ "$(grep -c "trace: state=play" smoke.log)" -ge 2 ]; then break; fi
+            done
+            if [ "$(grep -c "trace: state=play" smoke.log)" -lt 2 ]; then
+              echo "FAIL: R did not restart the game"
+              exit 1
+            fi
+            # The game closes itself after TETRIS_EXIT_AFTER; a crash fails
+            # via the exit code of wait, a hang via the job timeout.
             wait "$pid"
-            echo "smoke run OK: game exited cleanly"
+            echo "smoke run OK: all assertions passed, game exited cleanly"
           '
 
       - name: Screenshot regression test (Linux)
