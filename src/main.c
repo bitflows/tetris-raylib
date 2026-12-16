@@ -19,17 +19,17 @@
 // the glow alone (composited additively over the scene afterwards). ~16x fewer
 // texture fetches than blurring at full res. Uses the default vertex shader and
 // is embedded as a string (no external files -> self-contained cross-platform).
-// The scene size is baked in from SCREEN_W/H so the kernel UV offsets stay right.
+// The blur kernel size is the `size` uniform (the scene texture dimensions),
+// set per frame by the caller, so it stays right across window resizes.
 static Shader load_glow_shader(void) {
-    static char src[1024];
-    snprintf(src, sizeof(src),
+    return LoadShaderFromMemory(NULL,
         "#version 330\n"
         "in vec2 fragTexCoord;\n"
         "in vec4 fragColor;\n"
         "uniform sampler2D texture0;\n"
         "uniform vec4 colDiffuse;\n"
+        "uniform vec2 size;\n"
         "out vec4 finalColor;\n"
-        "const vec2 size = vec2(%d.0, %d.0);\n"
         "const float quality = 2.0;\n"
         "const float threshold = 0.30;\n"
         "const float intensity = 1.6;\n"
@@ -43,9 +43,59 @@ static Shader load_glow_shader(void) {
         "    vec4 blurred = sum / 49.0;\n"
         "    vec3 glow = max(blurred.rgb - vec3(threshold), vec3(0.0));\n"
         "    finalColor = vec4(glow * intensity, 1.0) * colDiffuse;\n"
-        "}\n",
-        SCREEN_W, SCREEN_H);
-    return LoadShaderFromMemory(NULL, src);
+        "}\n");
+}
+
+// ----- view targets (roadmap item 13) ----------------------------------------
+// The scene/glow render textures follow the window's framebuffer size, so a
+// resized or HiDPI window renders at full sharpness with the correct camera
+// aspect (raylib derives the projection aspect from the current framebuffer,
+// which BeginTextureMode() points at the scene target). view_update()
+// recreates the targets only when the size actually changes.
+typedef struct {
+    RenderTexture2D scene;
+    RenderTexture2D glow;
+    Shader glow_shader;
+    int glow_size_loc;   // shader location of the blur-kernel "size" uniform (-1: skip)
+    int w, h;            // current target size (0 = not created yet)
+} View;
+
+static void view_set_glow_size(const View *v) {
+    if (v->glow_size_loc < 0 || v->w <= 0) return;
+    Vector2 size = { (float)v->w, (float)v->h };
+    SetShaderValue(v->glow_shader, v->glow_size_loc, &size, SHADER_UNIFORM_VEC2);
+}
+
+static void view_update(View *v, int w, int h) {
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    if (v->w == w && v->h == h && v->scene.texture.id != 0) return;
+    if (v->scene.texture.id != 0) {
+        UnloadRenderTexture(v->scene);
+        UnloadRenderTexture(v->glow);
+    }
+    v->scene = LoadRenderTexture(w, h);
+    v->glow = LoadRenderTexture(w / 4 > 0 ? w / 4 : 1, h / 4 > 0 ? h / 4 : 1);
+    v->w = w;
+    v->h = h;
+}
+
+static void view_init(View *v) {
+    v->w = 0;
+    v->glow_shader = load_glow_shader();
+    v->glow_size_loc = GetShaderLocation(v->glow_shader, "size");
+    view_update(v, GetRenderWidth(), GetRenderHeight());
+}
+
+static void view_unload(View *v) {
+    if (v->scene.texture.id != 0) {
+        UnloadRenderTexture(v->scene);
+        UnloadRenderTexture(v->glow);
+        v->scene = (RenderTexture2D){ 0 };
+        v->glow = (RenderTexture2D){ 0 };
+    }
+    if (v->glow_shader.id != 0) UnloadShader(v->glow_shader);
+    v->w = 0;
 }
 
 // ----- application context (roadmap item 9) --------------------------------
@@ -146,82 +196,100 @@ static void handle_input(App *app, Game *g, float dt) {
 }
 
 // ----- 2D HUD -----
-static void draw_next_preview(const Game *g) {
+// All HUD sizes/offsets are given in design-resolution units and scaled by `s`
+// (roadmap item 13): the HiDPI factor framebuffer-vs-window on high-DPI
+// displays, 1.0 elsewhere. Anchors are relative to the current frame size
+// (w/h), so everything stays put after a window resize.
+
+static void draw_next_preview(const Game *g, int w, float s) {
     int box = tetromino_box_size(g->next);
     const int *m = tetromino_matrix(g->next, 0);
-    const int cell = 20;
-    int px = SCREEN_W - box * cell - 40;
-    int py = 64;
-    DrawText("NEXT", px, py - 28, 16, LIGHTGRAY);
+    int cell = (int)(20.0f * s);
+    int gap = cell / 10;                     // 2 px at design scale
+    int px = w - box * cell - (int)(40.0f * s);
+    int py = (int)(64.0f * s);
+    DrawText("NEXT", px, py - (int)(28.0f * s), (int)(16.0f * s), LIGHTGRAY);
     Color c = tetromino_color(g->next);
     for (int i = 0; i < box; i++)
         for (int j = 0; j < box; j++)
             if (m[i * box + j])
-                DrawRectangle(px + j * cell, py + i * cell, cell - 2, cell - 2, c);
+                DrawRectangle(px + j * cell, py + i * cell, cell - gap, cell - gap, c);
 }
 
-static void draw_hold_preview(const Game *g) {
-    DrawText("HOLD", 24, 128, 16, LIGHTGRAY);
+static void draw_hold_preview(const Game *g, float s) {
+    int x = (int)(24.0f * s);
+    int py = (int)(152.0f * s);
+    int cell = (int)(20.0f * s);
+    int gap = cell / 10;
+    DrawText("HOLD", x, (int)(128.0f * s), (int)(16.0f * s), LIGHTGRAY);
     if (g->hold_piece < 0) {
-        DrawRectangleLines(24, 152, 84, 64, (Color){ 60, 66, 100, 255 });
+        DrawRectangleLines(x, py, (int)(84.0f * s), (int)(64.0f * s), (Color){ 60, 66, 100, 255 });
         return;
     }
     TetrominoType t = (TetrominoType)g->hold_piece;
     int box = tetromino_box_size(t);
     const int *m = tetromino_matrix(t, 0);
-    const int cell = 20;
     Color c = tetromino_color(t);
     float alpha = g->hold_used ? 0.35f : 1.0f;   // dimmed while hold is spent
     for (int i = 0; i < box; i++)
         for (int j = 0; j < box; j++)
             if (m[i * box + j])
-                DrawRectangle(24 + j * cell, 152 + i * cell, cell - 2, cell - 2,
+                DrawRectangle(x + j * cell, py + i * cell, cell - gap, cell - gap,
                               Fade(c, alpha));
 }
 
-static void draw_hud(const Game *g) {
-    DrawText(TextFormat("SCORE  %d", g->score), 24, 24, 22, RAYWHITE);
-    DrawText(TextFormat("LEVEL  %d", g->level), 24, 56, 22, RAYWHITE);
-    DrawText(TextFormat("LINES  %d", g->lines), 24, 88, 22, RAYWHITE);
-    draw_hold_preview(g);
-    draw_next_preview(g);
+static void draw_hud(const Game *g, int w, int h, float s) {
+    int x = (int)(24.0f * s);
+    int fs = (int)(22.0f * s);
+    DrawText(TextFormat("SCORE  %d", g->score), x, (int)(24.0f * s), fs, RAYWHITE);
+    DrawText(TextFormat("LEVEL  %d", g->level), x, (int)(56.0f * s), fs, RAYWHITE);
+    DrawText(TextFormat("LINES  %d", g->lines), x, (int)(88.0f * s), fs, RAYWHITE);
+    draw_hold_preview(g, s);
+    draw_next_preview(g, w, s);
     DrawText("Move: Arrows/A-D   Rotate: Up/W/X (Z = ccw)   Hard drop: Space   Soft: Down/S   Hold: C   Pause: P   Music: M",
-             24, SCREEN_H - 28, 15, GRAY);
+             x, h - (int)(28.0f * s), (int)(15.0f * s), GRAY);
 }
 
 // Title screen. Drawn into the scene (before bloom) so the title glows.
-static void draw_menu(App *app, float time) {
-    DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(BLACK, 0.45f));
+static void draw_menu(App *app, float time, int w, int h, float s) {
+    DrawRectangle(0, 0, w, h, Fade(BLACK, 0.45f));
     const char *title = "TETRIS 3D";
-    DrawText(title, SCREEN_W / 2 - MeasureText(title, 72) / 2, 170, 72, RAYWHITE);
+    int tf = (int)(72.0f * s);
+    DrawText(title, w / 2 - MeasureText(title, tf) / 2, (int)(170.0f * s), tf, RAYWHITE);
     float pulse = 0.55f + 0.45f * sinf(time * 2.5f);
     const char *prompt = "PRESS ENTER TO START";
-    DrawText(prompt, SCREEN_W / 2 - MeasureText(prompt, 26) / 2, 320, 26, Fade(RAYWHITE, pulse));
+    int pf = (int)(26.0f * s);
+    DrawText(prompt, w / 2 - MeasureText(prompt, pf) / 2, (int)(320.0f * s), pf, Fade(RAYWHITE, pulse));
     const char *line1 = "Arrows/A-D move   Up/W/X rotate   Z ccw   Space hard drop";
     const char *line2 = "Down/S soft drop   C hold   P pause   M music   Esc quit";
-    DrawText(line1, SCREEN_W / 2 - MeasureText(line1, 18) / 2, 430, 18, GRAY);
-    DrawText(line2, SCREEN_W / 2 - MeasureText(line2, 18) / 2, 458, 18, GRAY);
+    int lf = (int)(18.0f * s);
+    DrawText(line1, w / 2 - MeasureText(line1, lf) / 2, (int)(430.0f * s), lf, GRAY);
+    DrawText(line2, w / 2 - MeasureText(line2, lf) / 2, (int)(458.0f * s), lf, GRAY);
     if (scores_best(&app->scores) > 0) {
         const int *t = scores_table(&app->scores);
-        DrawText("HIGH SCORES", SCREEN_W - 240, 170, 20, LIGHTGRAY);
+        int hx = w - (int)(240.0f * s);
+        int hf = (int)(20.0f * s);
+        DrawText("HIGH SCORES", hx, (int)(170.0f * s), hf, LIGHTGRAY);
         for (int i = 0; i < SCORE_SLOTS; i++) {
             char b[32];
             snprintf(b, sizeof(b), "%d.  %d", i + 1, t[i]);
-            DrawText(b, SCREEN_W - 240, 202 + i * 26, 20, t[i] > 0 ? RAYWHITE : GRAY);
+            DrawText(b, hx, (int)((202.0f + (float)i * 26.0f) * s), hf, t[i] > 0 ? RAYWHITE : GRAY);
         }
     }
 }
 
-static void draw_overlays(App *app, const Game *g) {
+static void draw_overlays(App *app, const Game *g, int w, int h, float s) {
     if (g->paused && !g->game_over) {
-        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(BLACK, 0.5f));
+        DrawRectangle(0, 0, w, h, Fade(BLACK, 0.5f));
         const char *msg = "PAUSED";
-        DrawText(msg, SCREEN_W / 2 - MeasureText(msg, 40) / 2, SCREEN_H / 2 - 20, 40, RAYWHITE);
+        int f = (int)(40.0f * s);
+        DrawText(msg, w / 2 - MeasureText(msg, f) / 2, h / 2 - (int)(20.0f * s), f, RAYWHITE);
     }
     if (g->game_over) {
-        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(BLACK, 0.65f));
+        DrawRectangle(0, 0, w, h, Fade(BLACK, 0.65f));
         const char *msg = "GAME OVER";
-        DrawText(msg, SCREEN_W / 2 - MeasureText(msg, 48) / 2, SCREEN_H / 2 - 70, 48, RED);
+        int f = (int)(48.0f * s);
+        DrawText(msg, w / 2 - MeasureText(msg, f) / 2, h / 2 - (int)(70.0f * s), f, RED);
         char buf[96];
         const char *label =
             app->placement == SCORES_PLACEMENT_BEST ? "NEW BEST!" :
@@ -234,7 +302,8 @@ static void draw_overlays(App *app, const Game *g) {
             snprintf(buf, sizeof(buf), "%s (not saved)  Score %d   -   press R to play again", label, g->score);
         else
             snprintf(buf, sizeof(buf), "Score %d   Best %d   -   press R to restart", g->score, scores_best(&app->scores));
-        DrawText(buf, SCREEN_W / 2 - MeasureText(buf, 22) / 2, SCREEN_H / 2 - 10, 22, RAYWHITE);
+        int sf = (int)(22.0f * s);
+        DrawText(buf, w / 2 - MeasureText(buf, sf) / 2, h / 2 - (int)(10.0f * s), sf, RAYWHITE);
     }
 }
 
@@ -261,29 +330,39 @@ static void consume_lock_event(App *app, Game *g) {
 
 // One full frame: scene pass (background + 3D playfield + optional menu),
 // quarter-res glow pass, then the composite with HUD/overlays. Shared by the
-// interactive loop and the scripted screenshot mode.
+// interactive loop and the scripted screenshot mode. All drawing is relative
+// to the current view size (roadmap item 13): the scene target follows the
+// window framebuffer, and the 2D UI scales by the HiDPI factor.
 static void render_composite(App *app, Game *g, float time, bool show_menu,
-                             RenderTexture2D scene, RenderTexture2D glow,
-                             Shader glow_shader, Camera3D camera) {
+                             const View *view, Camera3D camera) {
+    const int sw = view->scene.texture.width;
+    const int sh = view->scene.texture.height;
+    // HiDPI: the framebuffer can be larger than the window's logical size
+    // (e.g. a 2x Retina/Windows display). Scale the 2D UI by that factor so
+    // it keeps its designed logical size; 1.0 on normal displays.
+    const float ui = GetScreenWidth() > 0
+                   ? (float)GetRenderWidth() / (float)GetScreenWidth() : 1.0f;
+
     // Pass 1: render the scene (background + 3D playfield + menu) full-res.
-    BeginTextureMode(scene);
+    BeginTextureMode(view->scene);
         ClearBackground((Color){ 6, 7, 14, 255 });
-        render3d_draw_background(&app->r3d, SCREEN_W, SCREEN_H, time);
+        render3d_draw_background(&app->r3d, sw, sh, time);
         BeginMode3D(camera);
             render3d_draw_playfield(&app->r3d, g);
             render3d_draw_particles(&app->r3d);
         EndMode3D();
-        if (show_menu) draw_menu(app, time);
+        if (show_menu) draw_menu(app, time, sw, sh, ui);
     EndTextureMode();
 
     // Pass 2: downsample + blur the scene into the quarter-res glow target.
-    BeginTextureMode(glow);
+    BeginTextureMode(view->glow);
         ClearBackground(BLACK);
-        BeginShaderMode(glow_shader);
-            DrawTexturePro(scene.texture,
-                (Rectangle){ 0, 0, (float)scene.texture.width, (float)scene.texture.height },
-                (Rectangle){ 0, 0, (float)glow.texture.width, (float)glow.texture.height },
-                (Vector2){ 0, 0 }, 0.0f, WHITE);
+        BeginShaderMode(view->glow_shader);
+        view_set_glow_size(view);   // blur kernel follows the current scene size
+        DrawTexturePro(view->scene.texture,
+            (Rectangle){ 0, 0, (float)view->scene.texture.width, (float)view->scene.texture.height },
+            (Rectangle){ 0, 0, (float)view->glow.texture.width, (float)view->glow.texture.height },
+            (Vector2){ 0, 0 }, 0.0f, WHITE);
         EndShaderMode();
     EndTextureMode();
 
@@ -291,25 +370,25 @@ static void render_composite(App *app, Game *g, float time, bool show_menu,
     BeginDrawing();
         ClearBackground((Color){ 6, 7, 14, 255 });
         // The scene render texture is y-flipped; a negative source height un-flips it.
-        DrawTextureRec(scene.texture,
-            (Rectangle){ 0, 0, (float)scene.texture.width, -(float)scene.texture.height },
+        DrawTextureRec(view->scene.texture,
+            (Rectangle){ 0, 0, (float)view->scene.texture.width, -(float)view->scene.texture.height },
             (Vector2){ 0, 0 }, WHITE);
         // The glow texture's flip cancels during pass 2, so it composites upright
         // with a positive source; stretch the quarter-res glow to the full screen.
         // Set NOGLOW=1 in the environment to skip the glow (weak GPUs / A-B tests).
         if (!app->glow_off) {
             BeginBlendMode(BLEND_ADDITIVE);
-            DrawTexturePro(glow.texture,
-                (Rectangle){ 0, 0, (float)glow.texture.width, (float)glow.texture.height },
-                (Rectangle){ 0, 0, (float)SCREEN_W, (float)SCREEN_H },
+            DrawTexturePro(view->glow.texture,
+                (Rectangle){ 0, 0, (float)view->glow.texture.width, (float)view->glow.texture.height },
+                (Rectangle){ 0, 0, (float)sw, (float)sh },
                 (Vector2){ 0, 0 }, 0.0f, WHITE);
             EndBlendMode();
         }
         if (app->flow_state == FLOW_PLAY) {
             if (app->flash > 0.0f)
-                DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(WHITE, app->flash * 0.6f));
-            draw_hud(g);
-            draw_overlays(app, g);
+                DrawRectangle(0, 0, sw, sh, Fade(WHITE, app->flash * 0.6f));
+            draw_hud(g, sw, sh, ui);
+            draw_overlays(app, g, sw, sh, ui);
         }
     EndDrawing();
 }
@@ -324,9 +403,7 @@ static void render_composite(App *app, Game *g, float time, bool show_menu,
 // the HUD.
 #define SHOT_FRAMES 150
 
-static int run_shot_mode(App *app, Game *g, const char *path,
-                         RenderTexture2D scene, RenderTexture2D glow,
-                         Shader glow_shader) {
+static int run_shot_mode(App *app, Game *g, const char *path, const View *view) {
     const float dt = 1.0f / 60.0f;
     game_init(g, 20240607u);              // fixed seed -> reproducible piece order
     app->flow_state = FLOW_PLAY;
@@ -365,7 +442,7 @@ static int run_shot_mode(App *app, Game *g, const char *path,
         }
         render3d_update_particles(&app->r3d, dt);
         camera = render3d_camera(&app->r3d, dt);
-        render_composite(app, g, (float)frame * dt, false, scene, glow, glow_shader, camera);
+        render_composite(app, g, (float)frame * dt, false, view, camera);
     }
 
     Image img = LoadImageFromScreen();
@@ -452,11 +529,23 @@ int main(void) {
     flow_shift_init(&app.left_shift);
     flow_shift_init(&app.right_shift);
 
-    InitWindow(SCREEN_W, SCREEN_H, "Tetris 3D");
-    // Lock the window to the design resolution: the render target and HUD anchors
-    // are fixed at SCREEN_W/H, so a resizable window would misplace the scene.
-    SetWindowMinSize(SCREEN_W, SCREEN_H);
-    SetWindowMaxSize(SCREEN_W, SCREEN_H);
+    // Window size: the design resolution by default, overridable for tests
+    // (TETRIS_WINDOW=WxH). The window is resizable (roadmap item 13): the
+    // render targets follow the framebuffer size and the 2D HUD scales by the
+    // HiDPI factor, so any window size renders correctly.
+    int win_w = SCREEN_W, win_h = SCREEN_H;
+    const char *win_arg = getenv("TETRIS_WINDOW");
+    if (win_arg) {
+        int w = 0, h = 0;
+        if (sscanf(win_arg, "%d x %d", &w, &h) == 2 && w > 0 && h > 0 && w <= 8192 && h <= 8192) {
+            win_w = w;
+            win_h = h;
+        } else {
+            printf("TETRIS_WINDOW: bad value \"%s\" -- using %dx%d\n", win_arg, win_w, win_h);
+        }
+    }
+    InitWindow(win_w, win_h, "Tetris 3D");
+    SetWindowMinSize(640, 360);   // below this the HUD gets cramped
     SetTargetFPS(60);
     SetExitKey(KEY_ESCAPE);
     // Scripted screenshot mode (roadmap item 8): seed the RNG *before* the
@@ -464,7 +553,9 @@ int main(void) {
     const char *shot_path = getenv("TETRIS_SHOT");
     if (shot_path) SetRandomSeed(0x5EEDu);
     render3d_init(&app.r3d);
-    render3d_init_background(&app.r3d, SCREEN_W, SCREEN_H);
+    // Gradient/starfield: the gradient is a 1-px-wide texture stretched at draw
+    // time, so it adapts to any window size; seed it at the current resolution.
+    render3d_init_background(&app.r3d, GetRenderWidth(), GetRenderHeight());
     audio_init(&app.audio);
     scores_load(&app.scores);
     app.glow_off = (getenv("NOGLOW") != NULL);   // hoisted: was re-read every frame
@@ -475,10 +566,11 @@ int main(void) {
     float exit_at = exit_after ? (float)atof(exit_after) : 0.0f;
 
     // Post-processing: render the scene full-res, blur a quarter-res copy of it,
-    // then composite the scene with the glow additively.
-    RenderTexture2D scene = LoadRenderTexture(SCREEN_W, SCREEN_H);
-    RenderTexture2D glow = LoadRenderTexture(SCREEN_W / 4, SCREEN_H / 4);
-    Shader glowShader = load_glow_shader();
+    // then composite the scene with the glow additively. The targets follow the
+    // window framebuffer size (roadmap item 13).
+    View view;
+    memset(&view, 0, sizeof(view));
+    view_init(&view);
 
     Camera3D camera = render3d_make_camera();
     Game game;
@@ -487,13 +579,16 @@ int main(void) {
 
     int shot_rc = 0;
     if (shot_path) {
-        shot_rc = run_shot_mode(&app, &game, shot_path, scene, glow, glowShader);
+        shot_rc = run_shot_mode(&app, &game, shot_path, &view);
     } else {
         while (!WindowShouldClose()) {
             float dt = GetFrameTime();
             if (dt > 0.1f) dt = 0.1f;   // clamp after alt-tab / lag spikes
             float time = (float)GetTime();   // explicit: GetTime() returns double (MSVC C4244)
             if (exit_at > 0.0f && time >= exit_at) break;
+            // Recreate the render targets if the window (or its HiDPI scale)
+            // changed size since the last frame.
+            view_update(&view, GetRenderWidth(), GetRenderHeight());
             audio_update(&app.audio);
 
             handle_input(&app, &game, dt);
@@ -514,14 +609,12 @@ int main(void) {
             if (!game.paused) render3d_update_particles(&app.r3d, dt);
             camera = render3d_camera(&app.r3d, dt);
             render_composite(&app, &game, time, app.flow_state == FLOW_MENU,
-                             scene, glow, glowShader, camera);
+                             &view, camera);
         }
     }
 
     audio_shutdown(&app.audio);
-    UnloadRenderTexture(scene);
-    UnloadRenderTexture(glow);
-    UnloadShader(glowShader);
+    view_unload(&view);
     render3d_unload_background(&app.r3d);
     CloseWindow();
     return shot_rc;
