@@ -54,3 +54,20 @@ FlowActions flow_actions(FlowState state, bool game_over, bool paused,
     if (music_key && !paused_after) a.music_toggle = true;
     return a;
 }
+
+InputMapped input_map(const InputRaw *k) {
+    InputMapped m = { false };
+    m.fullscreen = k->f11 || (k->enter && k->alt);
+    // Enter counts as start only without Alt: Alt+Enter is the fullscreen
+    // combo, and it used to start the game from the menu in the same frame.
+    m.start = (k->enter && !k->alt) || k->space || k->pad_start;
+    // Gamepad Start also feeds the restart slot: flow.c accepts only restart
+    // in the game-over state, so without this a controller could never
+    // restart after game over.
+    m.restart = k->r_key || k->pad_start;
+    m.pause = k->p_key || k->pad_start;
+    m.music = k->m_key;
+    m.vol_up = k->vol_up;
+    m.vol_down = k->vol_down;
+    return m;
+}

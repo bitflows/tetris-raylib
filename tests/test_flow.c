@@ -1,6 +1,7 @@
 // Unit tests for the app-flow module (roadmap item 5): the pure logic
 // extracted from main.c -- DAS/ARR auto-shift timing, the menu -> play ->
-// game-over flow, and the pause/music rules. No raylib, no window.
+// game-over flow, the pause/music rules, and the raw-input mapping (incl.
+// gamepad Start and Alt+Enter). No raylib, no window.
 #include <stdio.h>
 #include "flow.h"
 
@@ -102,10 +103,67 @@ static void test_flow_actions(void) {
     CHECK(a.music_toggle == false);
 }
 
+// Input mapping (review round 3): the raw -> action rules that once broke,
+// asserted without a window or a controller. Gamepad Start and Alt+Enter are
+// the two regressions this pins down.
+static void test_input_mapping(void) {
+    InputRaw k = { 0 };
+    InputMapped m;
+    FlowActions a;
+
+    // Plain Enter / Space start the game; neither is fullscreen.
+    k.enter = true;
+    m = input_map(&k);
+    CHECK(m.start == true && m.fullscreen == false);
+    k = (InputRaw){ 0 }; k.space = true;
+    m = input_map(&k);
+    CHECK(m.start == true);
+
+    // Alt+Enter: fullscreen only -- it must NOT start the game (the menu
+    // regression: one press used to both toggle fullscreen and start).
+    k = (InputRaw){ 0 }; k.enter = true; k.alt = true;
+    m = input_map(&k);
+    CHECK(m.fullscreen == true);
+    CHECK(m.start == false);
+    // F11: fullscreen without starting.
+    k = (InputRaw){ 0 }; k.f11 = true;
+    m = input_map(&k);
+    CHECK(m.fullscreen == true && m.start == false);
+
+    // Gamepad Start alone fills the start, pause AND restart slots; flow.c
+    // picks the right one per state. The restart slot is the regression:
+    // without it a controller could never restart after game over.
+    k = (InputRaw){ 0 }; k.pad_start = true;
+    m = input_map(&k);
+    CHECK(m.start == true && m.pause == true && m.restart == true);
+    a = flow_actions(FLOW_PLAY, true, false, m.start, m.restart, m.pause, m.music);
+    CHECK(a.start_game == true);           // Start restarts after game over
+    a = flow_actions(FLOW_PLAY, false, false, m.start, m.restart, m.pause, m.music);
+    CHECK(a.toggled_pause == true);        // Start pauses while playing
+    a = flow_actions(FLOW_MENU, false, false, m.start, m.restart, m.pause, m.music);
+    CHECK(a.start_game == true);           // Start begins the game from the menu
+
+    // Volume keys pass through as intents.
+    k = (InputRaw){ 0 }; k.vol_up = true;
+    m = input_map(&k);
+    CHECK(m.vol_up == true && m.vol_down == false);
+    k = (InputRaw){ 0 }; k.vol_down = true;
+    m = input_map(&k);
+    CHECK(m.vol_down == true && m.vol_up == false);
+
+    // No input: nothing fires at all.
+    k = (InputRaw){ 0 };
+    m = input_map(&k);
+    CHECK(m.fullscreen == false && m.start == false && m.restart == false);
+    CHECK(m.pause == false && m.music == false);
+    CHECK(m.vol_up == false && m.vol_down == false);
+}
+
 int main(void) {
     printf("Running flow tests...\n");
     test_shift_timing();
     test_flow_actions();
+    test_input_mapping();
     printf("flow tests run: %d, failed: %d\n", g_run, g_failed);
     return g_failed ? 1 : 0;
 }

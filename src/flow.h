@@ -44,4 +44,26 @@ FlowActions flow_actions(FlowState state, bool game_over, bool paused,
                          bool enter_or_space, bool r_key,
                          bool pause_key, bool music_key);
 
+// ----- input mapping: raw input states -> actions -----
+// The mapping layer between raw keyboard/gamepad polling and the flow rules,
+// extracted so the mappings that once broke are unit-testable without a
+// window or a controller (CI has no gamepad): gamepad Start not restarting
+// after game over, and Alt+Enter also starting the game from the menu.
+typedef struct {
+    bool enter, space, r_key, p_key, m_key;   // keyboard actions
+    bool f11, alt;                            // fullscreen combo members
+    bool vol_up, vol_down;                    // volume keys
+    bool pad_start;                           // gamepad Start button
+} InputRaw;
+
+typedef struct {
+    bool fullscreen;                          // F11 or Alt+Enter
+    bool start, restart, pause, music;        // flow intents (flow.c picks
+                                              // the right one per state)
+    bool vol_up, vol_down;                    // volume intents
+} InputMapped;
+
+// Pure mapping; see the unit tests in test_flow.c for the asserted rules.
+InputMapped input_map(const InputRaw *k);
+
 #endif // TETRIS_FLOW_H

@@ -202,11 +202,32 @@ static bool position_on_monitors(int x, int y) {
 }
 
 static void handle_input(App *app, Game *g, float dt) {
+    // Gamepad (roadmap item 14, optional): merged with the keyboard so either
+    // input works. Start maps to the start, pause and restart slots -- flow.c
+    // disambiguates by state (game over accepts only the restart slot).
+    // Movement/soft-drop merge further below.
+    const int pad = 0;
+    const bool pad_ok = IsGamepadAvailable(pad);
+
+    // Raw input -> actions is a pure mapping (flow.c) so the rules that once
+    // broke are unit-tested headlessly: Alt+Enter must not start the game,
+    // and gamepad Start must restart after game over.
+    InputRaw raw = { 0 };
+    raw.enter = IsKeyPressed(KEY_ENTER);
+    raw.space = IsKeyPressed(KEY_SPACE);
+    raw.r_key = IsKeyPressed(KEY_R);
+    raw.p_key = IsKeyPressed(KEY_P);
+    raw.m_key = IsKeyPressed(KEY_M);
+    raw.f11 = IsKeyPressed(KEY_F11);
+    raw.alt = IsKeyDown(KEY_LEFT_ALT);
+    raw.vol_up = IsKeyPressed(KEY_EQUAL) || IsKeyPressed(KEY_KP_ADD);
+    raw.vol_down = IsKeyPressed(KEY_MINUS) || IsKeyPressed(KEY_KP_SUBTRACT);
+    raw.pad_start = pad_ok && IsGamepadButtonPressed(pad, GAMEPAD_BUTTON_MIDDLE_RIGHT);
+    const InputMapped map = input_map(&raw);
+
     // Fullscreen toggle works in every state (roadmap item 14): the render
     // targets follow the framebuffer size via view_update() each frame.
-    if (IsKeyPressed(KEY_F11) ||
-        (IsKeyPressed(KEY_ENTER) && IsKeyDown(KEY_LEFT_ALT)))
-        ToggleFullscreen();
+    if (map.fullscreen) ToggleFullscreen();
 
     // F2 (roadmap item 14): request a screenshot; the capture runs after
     // EndDrawing (see the main loop). Works in every state, like the other
@@ -216,8 +237,8 @@ static void handle_input(App *app, Game *g, float dt) {
     // Master volume (roadmap item 14): = / - (or the keypad equivalents),
     // clamped to [0, 1], applied immediately and persisted with a toast.
     float vol_delta = 0.0f;
-    if (IsKeyPressed(KEY_EQUAL) || IsKeyPressed(KEY_KP_ADD)) vol_delta = 0.1f;
-    else if (IsKeyPressed(KEY_MINUS) || IsKeyPressed(KEY_KP_SUBTRACT)) vol_delta = -0.1f;
+    if (map.vol_up) vol_delta = 0.1f;
+    else if (map.vol_down) vol_delta = -0.1f;
     if (vol_delta != 0.0f) {
         float v = app->settings.volume + vol_delta;
         if (v < 0.0f) v = 0.0f;
@@ -231,24 +252,10 @@ static void handle_input(App *app, Game *g, float dt) {
     }
 
     // The menu -> play -> game-over flow, the pause rules and the music rules
-    // are pure decisions in flow.c (roadmap item 5); main.c just applies them.
-    //
-    // Gamepad (roadmap item 14, optional): merged with the keyboard so either
-    // input works. Start maps to the start, pause and restart slots -- flow.c
-    // disambiguates by state (game over accepts only the restart slot).
-    // Movement/soft-drop merge further below.
-    const int pad = 0;
-    const bool pad_ok = IsGamepadAvailable(pad);
-    const bool pad_start = pad_ok && IsGamepadButtonPressed(pad, GAMEPAD_BUTTON_MIDDLE_RIGHT);
-    // Alt+Enter is the fullscreen combo only: without the Alt exclusion the
-    // Enter press also counted as "start" and began the game from the title
-    // screen in the same frame it toggled fullscreen.
-    const bool enter_start = IsKeyPressed(KEY_ENTER) && !IsKeyDown(KEY_LEFT_ALT);
+    // are pure decisions in flow.c (roadmap item 5); main.c just applies the
+    // mapped actions.
     FlowActions a = flow_actions(app->flow_state, g->game_over, g->paused,
-                                 enter_start || IsKeyPressed(KEY_SPACE) || pad_start,
-                                 IsKeyPressed(KEY_R) || pad_start,
-                                 IsKeyPressed(KEY_P) || pad_start,
-                                 IsKeyPressed(KEY_M));
+                                 map.start, map.restart, map.pause, map.music);
 
     // Apply music before restarting: the menu toggles music before starting
     // (and start_game resumes it), matching the old inline ordering.
