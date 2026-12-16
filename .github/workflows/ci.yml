@@ -168,8 +168,8 @@ jobs:
           # The screenshot suite launches at fixed sizes; this drives the real
           # interactive path (review round 3): resize an open window during
           # play, capture with the actual F2 shortcut, and verify the PNG has
-          # the resized dimensions and real rendered content (blank-frame
-          # detection via the distinct-color count).
+          # the resized dimensions and real board content (tetromino-color
+          # signature counts -- see tools note in the check below).
           rm -rf /tmp/tetris_f2 && mkdir -p /tmp/tetris_f2
           xvfb-run -a bash -c '
             set -e
@@ -201,16 +201,24 @@ jobs:
           echo "$OUT"
           W=$(echo "$OUT" | sed -n "s/inspect: \([0-9]*\)x.*/\1/p")
           H=$(echo "$OUT" | sed -n "s/inspect: [0-9]*x\([0-9]*\).*/\1/p")
-          C=$(echo "$OUT" | sed -n "s/.*colors=\([0-9]*\)/\1/p")
+          P=$(echo "$OUT" | sed -n "s/.*piece=\([0-9]*\).*/\1/p")
+          B=$(echo "$OUT" | sed -n "s/.*bottom=\([0-9]*\)/\1/p")
           if [ "$W" != 900 ] || [ "$H" != 600 ]; then
             echo "FAIL: expected 900x600 after resize, got ${W}x${H}"
             exit 1
           fi
-          if [ "$C" -lt 16 ]; then
-            echo "FAIL: only $C colors -- the captured frame looks blank"
+          # Content proof (review caveat: a color count alone could be passed
+          # by the background gradient). piece/bottom count tetromino-color
+          # pixels -- only real board rendering produces them (locked stack,
+          # falling piece, ghost); a blank or background-only frame scores ~0.
+          # Measured: menu frame piece=2163 bottom=34; real play frame after a
+          # hard drop piece=7754 bottom=3491. The thresholds sit far below the
+          # play values and above anything a menu/background frame reaches.
+          if [ "$P" -lt 3000 ] || [ "$B" -lt 1000 ]; then
+            echo "FAIL: frame lacks board content (piece=$P bottom=$B)"
             exit 1
           fi
-          echo "F2 after live resize OK: ${W}x${H}, $C colors"
+          echo "F2 after live resize OK: ${W}x${H}, piece=$P bottom=$B"
 
   sanitizers:
     name: ASan/UBSan (Linux)

@@ -681,13 +681,38 @@ static int run_image_diff(const char *arg) {
     return rc;
 }
 
-// TETRIS_INSPECT=<path>: load a PNG and print "inspect: WxH colors=N". The
-// distinct-color count is a cheap blank-frame detector (a frame that never
-// rendered has ~1 color). CPU-only, no window; used by CI to verify the F2
-// screenshot after a live window resize. Returns the exit code.
+// TETRIS_INSPECT=<path>: load a PNG and print "inspect: WxH colors=N piece=P
+// bottom=B". colors is a cheap blank-frame detector (~1 for an unrendered
+// frame). piece/bottom count pixels carrying a tetromino-color signature --
+// colorful (channel spread >= 40, which excludes the achromatic stars/text
+// and the dark background gradient) and within 128/255 per channel of one of
+// the seven piece colors (covers lit cube faces and brightened edge wires).
+// They prove the frame contains real board content: bottom restricts the
+// count to the lower half of the frame, where the locked stack sits after a
+// hard drop. CPU-only, no window; used by CI to verify the F2 screenshot
+// after a live window resize. Returns the exit code.
+#define INSPECT_COLOR_TOL   128
+#define INSPECT_SPREAD_MIN  40
+
 static int cmp_u32(const void *a, const void *b) {
     uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
     return (x > y) - (x < y);
+}
+
+static int inspect_is_piece_color(const Color *c) {
+    int mx = c->r > c->g ? c->r : c->g;
+    if (c->b > mx) mx = c->b;
+    int mn = c->r < c->g ? c->r : c->g;
+    if (c->b < mn) mn = c->b;
+    if (mx - mn < INSPECT_SPREAD_MIN) return 0;   // achromatic: star/text/gray
+    for (int t = 0; t < TETROMINO_COUNT; t++) {
+        Color p = tetromino_color((TetrominoType)t);
+        int dr = abs(c->r - p.r), dg = abs(c->g - p.g), db = abs(c->b - p.b);
+        int m = dr > dg ? dr : dg;
+        if (db > m) m = db;
+        if (m <= INSPECT_COLOR_TOL) return 1;
+    }
+    return 0;
 }
 
 static int run_image_inspect(const char *path) {
@@ -703,18 +728,24 @@ static int run_image_inspect(const char *path) {
         UnloadImage(img);
         return 1;
     }
+    const Color *px = (const Color *)img.data;
+    int piece = 0, bottom = 0;
     for (int i = 0; i < npix; i++) {
-        const Color c = ((const Color *)img.data)[i];   // void* arithmetic is
-                                                        // not standard C
+        const Color c = px[i];
         words[i] = ((uint32_t)c.r << 24) | ((uint32_t)c.g << 16) |
                    ((uint32_t)c.b << 8) | (uint32_t)c.a;
+        if (inspect_is_piece_color(&c)) {
+            piece++;
+            if (i / img.width >= img.height / 2) bottom++;
+        }
     }
     qsort(words, (size_t)npix, sizeof(uint32_t), cmp_u32);
     int colors = npix > 0 ? 1 : 0;
     for (int i = 1; i < npix; i++)
         if (words[i] != words[i - 1]) colors++;
     free(words);
-    printf("inspect: %dx%d colors=%d\n", img.width, img.height, colors);
+    printf("inspect: %dx%d colors=%d piece=%d bottom=%d\n",
+           img.width, img.height, colors, piece, bottom);
     UnloadImage(img);
     return 0;
 }
