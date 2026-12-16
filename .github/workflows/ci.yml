@@ -236,11 +236,7 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=0
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
-        run: |
-          ./build/test_logic
-          ./build/test_scores
-          ./build/test_audio
-          ./build/test_flow
+        run: ctest --test-dir build --output-on-failure
 
       - name: ASan smoke-run of the game itself under virtual display
         env:
