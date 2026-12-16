@@ -44,19 +44,26 @@ jobs:
           TETRIS_EXIT_AFTER: "4"
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
-          xvfb-run -a ./build/tetris &
-          pid=$!
-          sleep 1.5
-          WIN=$(xdotool search --name "Tetris 3D" | head -1)
-          xdotool windowfocus --sync "$WIN"
-          xdotool key --window "$WIN" m Return
-          sleep 0.5
-          xdotool key --window "$WIN" Left Up space
-          # The game closes itself after 4 s (TETRIS_EXIT_AFTER) and exercises
-          # the input paths above. A crash fails via wait's exit code; a hang
-          # fails via the job timeout.
-          wait "$pid"
-          echo "smoke run OK: game exited cleanly"
+          # xdotool needs the SAME X display as the game: wrapping only the
+          # game process in xvfb-run left the driver commands without a
+          # DISPLAY, so no keys were ever sent (and set -e inside makes that
+          # failure loud instead of silent).
+          xvfb-run -a bash -c '
+            set -e
+            ./build/tetris &
+            pid=$!
+            sleep 1.5
+            WIN=$(xdotool search --name "Tetris 3D" | head -1)
+            xdotool windowfocus --sync "$WIN"
+            xdotool key --window "$WIN" m Return
+            sleep 0.5
+            xdotool key --window "$WIN" Left Up space
+            # The game closes itself after 4 s (TETRIS_EXIT_AFTER) and exercises
+            # the input paths above. A crash fails via wait'"'"'s exit code; a hang
+            # fails via the job timeout.
+            wait "$pid"
+            echo "smoke run OK: game exited cleanly"
+          '
 
       - name: Screenshot regression test (Linux)
         if: runner.os == 'Linux'
@@ -111,16 +118,21 @@ jobs:
           TETRIS_EXIT_AFTER: "4"
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
-          xvfb-run -a ./build/tetris &
-          pid=$!
-          sleep 1.5
-          WIN=$(xdotool search --name "Tetris 3D" | head -1)
-          xdotool windowfocus --sync "$WIN"
-          xdotool key --window "$WIN" m Return
-          sleep 0.5
-          xdotool key --window "$WIN" Left Up space
-          wait "$pid"
-          echo "ASan smoke run OK: game exited cleanly under sanitizers"
+          # Whole script inside one xvfb-run: xdotool needs the game's DISPLAY
+          # (set -e makes a missing display/window fail the step loudly).
+          xvfb-run -a bash -c '
+            set -e
+            ./build/tetris &
+            pid=$!
+            sleep 1.5
+            WIN=$(xdotool search --name "Tetris 3D" | head -1)
+            xdotool windowfocus --sync "$WIN"
+            xdotool key --window "$WIN" m Return
+            sleep 0.5
+            xdotool key --window "$WIN" Left Up space
+            wait "$pid"
+            echo "ASan smoke run OK: game exited cleanly under sanitizers"
+          '
 
   coverage:
     name: Coverage (Linux)
@@ -152,17 +164,22 @@ jobs:
           TETRIS_EXIT_AFTER: "5"
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
-          xvfb-run -a ./build/tetris &
-          pid=$!
-          sleep 1.5
-          WIN=$(xdotool search --name "Tetris 3D" | head -1)
-          xdotool windowfocus --sync "$WIN"
-          xdotool key --window "$WIN" m Return
-          sleep 0.5
-          xdotool key --window "$WIN" Left Right Up z space c p p
-          sleep 0.5
-          xdotool key --window "$WIN" space
-          wait "$pid"
+          # Whole script inside one xvfb-run: xdotool needs the game's DISPLAY
+          # (set -e makes a missing display/window fail the step loudly).
+          xvfb-run -a bash -c '
+            set -e
+            ./build/tetris &
+            pid=$!
+            sleep 1.5
+            WIN=$(xdotool search --name "Tetris 3D" | head -1)
+            xdotool windowfocus --sync "$WIN"
+            xdotool key --window "$WIN" m Return
+            sleep 0.5
+            xdotool key --window "$WIN" Left Right Up z space c p p
+            sleep 0.5
+            xdotool key --window "$WIN" space
+            wait "$pid"
+          '
 
       - name: Run the scripted screenshot scenario (covers shot mode)
         env:
