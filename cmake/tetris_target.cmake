@@ -3,8 +3,10 @@
 # Call tetris_target_flags(<target>) once per target the project builds; the
 # same set applies everywhere (game and all test binaries):
 #
-#   warnings:  /W4 or -Wall -Wextra -Wpedantic, plus -Werror//WX when
-#              TETRIS_WERROR is on (CI's warning-regression guard).
+#   warnings:  /W4 or -Wall -Wextra -Wpedantic -Wshadow, plus -Werror//WX
+#              when TETRIS_WERROR is on (CI's warning-regression guard).
+#              -Wshadow mirrors MSVC C4457 (a local hiding a parameter), the
+#              warning class that broke the Windows build once already.
 #   hardening: FORTIFY_SOURCE + stack protector (GNU/Clang, warning-free even
 #              at -O0 so Debug/sanitizer builds keep them); full RELRO on
 #              Linux; /guard:cf on MSVC. docs/SECURITY.md S3.
@@ -24,7 +26,7 @@ function(tetris_target_flags tgt)
         target_link_options(${tgt} PRIVATE /guard:cf)
         target_compile_definitions(${tgt} PRIVATE _CRT_SECURE_NO_WARNINGS)
     else()
-        target_compile_options(${tgt} PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(${tgt} PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
         if (TETRIS_WERROR)
             target_compile_options(${tgt} PRIVATE -Werror)
         endif()

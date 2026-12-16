@@ -72,9 +72,9 @@ static void rebuild_locked_mesh(Render3D *r, const Game *g) {
     // Only the visible playfield is drawn: rows above it (the hidden spawn
     // buffer) have no on-screen position.
     int count = 0;
-    for (int r = HIDDEN_ROWS; r < BOARD_ROWS; r++)
+    for (int row = HIDDEN_ROWS; row < BOARD_ROWS; row++)
         for (int c = 0; c < BOARD_WIDTH; c++)
-            if (g->cells[r][c] > 0) count++;
+            if (g->cells[row][c] > 0) count++;
     if (count == 0) return;
 
     if (!r->locked_material_loaded) {
@@ -97,11 +97,11 @@ static void rebuild_locked_mesh(Render3D *r, const Game *g) {
     }
 
     int voff = 0, ioff = 0;
-    for (int r = HIDDEN_ROWS; r < BOARD_ROWS; r++)
+    for (int row = HIDDEN_ROWS; row < BOARD_ROWS; row++)
         for (int c = 0; c < BOARD_WIDTH; c++) {
-            int v = g->cells[r][c];
+            int v = g->cells[row][c];
             if (v <= 0) continue;
-            Vector3 center = cell_center(c, r - HIDDEN_ROWS);
+            Vector3 center = cell_center(c, row - HIDDEN_ROWS);
             Color pc = PIECE_COLORS[v - 1];
             for (int k = 0; k < 24; k++) {
                 pos[(voff + k) * 3 + 0] = tmpl.vertices[k * 3 + 0] + center.x;

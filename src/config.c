@@ -33,11 +33,11 @@ void config_resolve_path(char *out, size_t outsz, const char *override,
     }
     // Config file base directory, created per platform. Forward slashes work
     // on Windows too.
-    char cfg[512];
     const char *base = NULL;
 #if defined(_WIN32)
     base = getenv("APPDATA");
 #else
+    char cfg[512];   // declared here: unused on Windows (MSVC C4101)
     base = getenv("XDG_CONFIG_HOME");
     if (!base || !*base) {
         const char *home = getenv("HOME");
