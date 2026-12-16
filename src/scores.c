@@ -1,4 +1,5 @@
 #include "scores.h"
+#include "config.h"
 #include "raylib.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,87 +9,16 @@
 #include <sys/stat.h>   // chmod: owner-only scores file (docs/SECURITY.md S4b)
 #endif
 
-// Append src to dst (which holds dstsz bytes), truncating if needed; dst is
-// always NUL-terminated. Using memcpy instead of "%s" formatting keeps
-// -Wformat-truncation quiet about unbounded getenv() results.
-static void append_str(char *dst, size_t dstsz, size_t *len, const char *src) {
-    size_t room = dstsz - *len - 1;
-    size_t n = strlen(src);
-    if (n > room) n = room;
-    memcpy(dst + *len, src, n);
-    *len += n;
-    dst[*len] = '\0';
-}
-
 void scores_set_path(Scores *s, const char *path) {
-    s->override_path[0] = '\0';
-    if (path) {
-        size_t len = 0;
-        append_str(s->override_path, sizeof(s->override_path), &len, path);
-    }
+    config_copy_str(s->override_path, sizeof(s->override_path), path ? path : "");
 }
 
-// Config file path, created per platform. Forward slashes work on Windows too.
+// Config file path (platform-specific directory; see config.c). Forward
+// slashes work on Windows too.
 static const char *scores_path(const Scores *s) {
-    if (s->override_path[0]) return s->override_path;   // test injection
     static char path[1024];
-    static char cfg[512];
-    const char *base = NULL;
-#if defined(_WIN32)
-    base = getenv("APPDATA");
-#else
-    base = getenv("XDG_CONFIG_HOME");
-    if (!base || !*base) {
-        const char *home = getenv("HOME");
-        if (home && *home) {
-            size_t len = 0;
-            cfg[0] = '\0';
-            append_str(cfg, sizeof(cfg), &len, home);
-            append_str(cfg, sizeof(cfg), &len, "/.config");
-            base = cfg;
-        }
-    }
-#endif
-    if (!base || !*base) base = ".";
-    size_t len = 0;
-    path[0] = '\0';
-    append_str(path, sizeof(path), &len, base);
-    append_str(path, sizeof(path), &len, "/tetris3d/scores.txt");
+    config_resolve_path(path, sizeof(path), s->override_path, "tetris3d/scores.txt");
     return path;
-}
-
-// Create `dir` and every missing parent directory. raylib's MakeDirectory
-// happens to recurse (verified in 5.5 and 6.2; its doc says "including full
-// path requested"), but persistence should not depend on that internal
-// detail: walk the path and create each component in order, so every call
-// below only ever needs its own parent to exist.
-static void make_dirs(const char *dir) {
-    char p[1024];
-    size_t len = 0;
-    append_str(p, sizeof(p), &len, dir);
-    for (size_t i = 1; p[i] != '\0'; i++) {
-        if (p[i] == '/' || p[i] == '\\') {
-            char sep = p[i];
-            p[i] = '\0';
-            MakeDirectory(p);
-            p[i] = sep;
-        }
-    }
-    MakeDirectory(p);
-}
-
-static void ensure_dir(const Scores *s) {
-    char p[1024];
-    const char *sp = scores_path(s);
-    size_t n = strlen(sp);
-    if (n >= sizeof(p)) n = sizeof(p) - 1;
-    memcpy(p, sp, n);
-    p[n] = '\0';
-    char *slash = strrchr(p, '/');
-    if (slash) {
-        *slash = '\0';
-        make_dirs(p);
-    }
 }
 
 static bool scores_save(const Scores *s) {
@@ -98,7 +28,7 @@ static bool scores_save(const Scores *s) {
         if (s->table[i] > 0)
             n += snprintf(buf + n, (size_t)sizeof(buf) - (size_t)n, "%d\n", s->table[i]);
     }
-    ensure_dir(s);
+    config_make_parent_dirs(scores_path(s));
     bool ok = SaveFileData(scores_path(s), buf, n);
 #if !defined(_WIN32)
     // Owner-only permissions: the file holds only integers, but other local

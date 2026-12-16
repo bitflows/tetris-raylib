@@ -59,6 +59,7 @@ add_executable(tetris
     src/audio.c
     src/scores.c
     src/flow.c
+    src/config.c
 )
 target_link_libraries(tetris PRIVATE raylib)
 target_include_directories(tetris PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -80,6 +81,7 @@ target_include_directories(test_logic PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 add_executable(test_scores
     tests/test_scores.c
     src/scores.c
+    src/config.c
 )
 target_link_libraries(test_scores PRIVATE raylib)
 target_include_directories(test_scores PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)

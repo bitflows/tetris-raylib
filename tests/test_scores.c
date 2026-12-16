@@ -96,8 +96,8 @@ int main(void) {
 
     // Regression: missing parent directories are created, so scores persist
     // even when the whole config tree does not exist yet (fresh
-    // XDG_CONFIG_HOME / ~/.config). Exercises ensure_dir() through the
-    // injected-path seam with a deep nonexistent tree.
+    // XDG_CONFIG_HOME / ~/.config). Exercises config_make_parent_dirs()
+    // through the injected-path seam with a deep nonexistent tree.
     const char *deep = "tetris3d_deep_test.tmp/does/not/exist/scores.txt";
     remove(deep);                        // clean slate (file may linger)
     scores_set_path(&scores, deep);
