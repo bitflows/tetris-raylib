@@ -72,11 +72,12 @@ bool game_rotate_cw(Game *g);                 // true if the rotation happened
 bool game_rotate_ccw(Game *g);                // true if the rotation happened
 void game_soft_drop(Game *g);
 void game_hard_drop(Game *g);
-// Apply one frame of drop inputs: hard drop has priority, and once any drop
-// locks a piece the soft drop is skipped for the frame. Without the gate a
-// grounded piece locking on soft drop could be followed by a hard drop
-// locking the fresh spawn in the same frame -- two locks, but only the last
-// lock's effects (shake, SFX, particles) get consumed by the main loop.
+// Apply one frame of drop inputs: hard drop has priority, and if a piece
+// locks this frame the soft drop is skipped -- otherwise a held soft drop
+// would immediately nudge the freshly spawned piece down a row in the same
+// frame. (Before lock delay existed, soft drop could also lock a grounded
+// piece, so two locks could happen in one frame while the main loop
+// consumed only the last lock's effects.)
 // soft_timer is the held-repeat countdown, updated in place.
 // Returns true if a piece locked.
 bool game_drop_inputs(Game *g, bool soft_held, bool soft_pressed,
