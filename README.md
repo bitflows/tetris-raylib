@@ -124,7 +124,7 @@ CI additionally enforces two presentation-level gates:
 ```
 src/
   main.c        # entry point, game loop, input mapping, 2D HUD,
-                # scripted screenshot + image-diff modes
+                # scripted screenshot + image-diff/inspect modes, event trace
   game.h/.c     # board, collision, line-clear, scoring, gravity, lock
                 # delay, SRS rotation, drop-input policy (pure logic)
   tetromino.h/.c# piece shapes, rotation states, SRS kick tables,
@@ -145,6 +145,7 @@ tests/
   reference/    # reference frame for the screenshot regression test
 tools/
   check_coverage.py  # CI gate: per-module coverage minimums
+  ci_wait_window.sh  # CI helper: wait until the game window is focusable
 docs/           # code review and security review documents
 cmake/          # CMake helpers (dependency patch, shared target flags)
 ```

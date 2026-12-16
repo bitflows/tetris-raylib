@@ -96,9 +96,11 @@ jobs:
             }
             TETRIS_TRACE=1 ./build/tetris > smoke.log 2>&1 &
             pid=$!
-            sleep 1.5
-            WIN=$(xdotool search --name "Tetris 3D" | head -1)
-            xdotool windowfocus --sync "$WIN"
+            # Wait until the window is mapped AND focusable (the fixed sleep
+            # lost that race under ASan + software GL on CI: the X window
+            # exists before it is mapped, and X_SetInputFocus then fails
+            # with BadMatch -- see tools/ci_wait_window.sh).
+            WIN=$(bash tools/ci_wait_window.sh)
             # Alt+Enter on the menu: fullscreen only, must not start the game.
             press_and_wait altenter "trace: fullscreen"
             if grep -q "trace: state=play" smoke.log; then
@@ -173,9 +175,9 @@ jobs:
             set -e
             XDG_CONFIG_HOME=/tmp/tetris_f2 TETRIS_TRACE=1 ./build/tetris > game.log 2>&1 &
             pid=$!
-            sleep 1.5
-            WIN=$(xdotool search --name "Tetris 3D" | head -1)
-            xdotool windowfocus --sync "$WIN"
+            # Wait until the window is mapped AND focusable (see the smoke
+            # step and tools/ci_wait_window.sh for the BadMatch race).
+            WIN=$(bash tools/ci_wait_window.sh)
             # Enter starts play (keys held across frames: see the smoke step).
             xdotool keydown --window "$WIN" Return; sleep 0.15; xdotool keyup --window "$WIN" Return
             deadline=$(( $(date +%s) + 3 ))
@@ -251,9 +253,11 @@ jobs:
             set -e
             ./build/tetris &
             pid=$!
-            sleep 1.5
-            WIN=$(xdotool search --name "Tetris 3D" | head -1)
-            xdotool windowfocus --sync "$WIN"
+            # Wait until the window is mapped AND focusable (the fixed sleep
+            # lost that race under ASan + software GL on CI: the X window
+            # exists before it is mapped, and X_SetInputFocus then fails
+            # with BadMatch -- see tools/ci_wait_window.sh).
+            WIN=$(bash tools/ci_wait_window.sh)
             xdotool key --window "$WIN" m Return
             sleep 0.5
             xdotool key --window "$WIN" Left Up space
@@ -297,9 +301,11 @@ jobs:
             set -e
             ./build/tetris &
             pid=$!
-            sleep 1.5
-            WIN=$(xdotool search --name "Tetris 3D" | head -1)
-            xdotool windowfocus --sync "$WIN"
+            # Wait until the window is mapped AND focusable (the fixed sleep
+            # lost that race under ASan + software GL on CI: the X window
+            # exists before it is mapped, and X_SetInputFocus then fails
+            # with BadMatch -- see tools/ci_wait_window.sh).
+            WIN=$(bash tools/ci_wait_window.sh)
             xdotool key --window "$WIN" m Return
             sleep 0.5
             xdotool key --window "$WIN" Left Right Up z space c p p
