@@ -27,8 +27,8 @@ The gameplay is a classic 10×20 grid; the "3D" is in the presentation — a per
 - Procedurally synthesized sound effects and a full ~20 s Korobeiniki music
   arrangement (lead, bass, drums) — no audio asset files, everything is
   generated at startup (`M` toggles music)
-- Settings persistence: the music preference is stored in the user config
-  directory and survives restarts
+- Settings persistence: the music preference and master volume are stored in
+  the user config directory and survive restarts
 - Horizontal auto-shift (DAS/ARR) for responsive movement
 - Pause and game-over/restart
 - Unit tests for the game logic, scores, settings, audio synthesis and flow
@@ -47,6 +47,7 @@ The gameplay is a classic 10×20 grid; the "3D" is in the presentation — a per
 | Pause           | `P`                           |
 | Toggle music    | `M`                           |
 | Fullscreen      | `F11` or `Alt+Enter`          |
+| Volume up/down  | `=` / `-` (or keypad `+`/`-`) |
 | Save screenshot | `F2` (PNG in the config dir)  |
 | Restart (after game over) | `R`               |
 | Quit            | `Esc`                         |

@@ -76,6 +76,24 @@ int main(void) {
     settings_load(&settings);
     CHECK(settings.music_on == false);
 
+    // Volume: defaults to 0.7 with no file, round-trips through save/load,
+    // and out-of-range hand-edited values are clamped to [0, 1].
+    remove(path);
+    settings_load(&settings);
+    CHECK(settings.volume > 0.69f && settings.volume < 0.71f);
+    settings.volume = 0.5f;
+    CHECK(settings_save(&settings) == true);
+    settings_load(&settings);
+    CHECK(settings.volume > 0.49f && settings.volume < 0.51f);
+    f = fopen(path, "w");
+    if (f) { fputs("volume=5\nmusic=1\n", f); fclose(f); }
+    settings_load(&settings);
+    CHECK(settings.volume == 1.0f);           // clamped high
+    f = fopen(path, "w");
+    if (f) { fputs("volume=-2\n", f); fclose(f); }
+    settings_load(&settings);
+    CHECK(settings.volume == 0.0f);           // clamped low
+
     // A failed write is reported separately: the preference is kept in
     // memory but does not survive a restart when the config dir is
     // unwritable. A regular file blocks the directory portably (a file

@@ -20,7 +20,8 @@ void settings_set_path(Settings *s, const char *path) {
 
 bool settings_save(Settings *s) {
     char buf[64];
-    int n = snprintf(buf, sizeof(buf), "music=%d\n", s->music_on ? 1 : 0);
+    int n = snprintf(buf, sizeof(buf), "music=%d\nvolume=%.2f\n",
+                     s->music_on ? 1 : 0, (double)s->volume);
     if (n <= 0 || n >= (int)sizeof(buf)) return false;
     const char *p = settings_path(s);
     config_make_parent_dirs(p);
@@ -35,7 +36,8 @@ bool settings_save(Settings *s) {
 }
 
 void settings_load(Settings *s) {
-    s->music_on = true;   // default: music on (first-run behaviour)
+    s->music_on = true;                    // default: music on (first-run behaviour)
+    s->volume = SETTINGS_DEFAULT_VOLUME;   // default: 0.7
     const char *p = settings_path(s);
     if (!FileExists(p)) return;   // first run: no warning spam
     // Size pre-check: LoadFileData reads the whole file before the parse
@@ -60,8 +62,14 @@ void settings_load(Settings *s) {
         char *eq = strchr(line, '=');
         if (eq) {
             *eq = '\0';
-            if (strcmp(line, "music") == 0)
+            if (strcmp(line, "music") == 0) {
                 s->music_on = (strtol(eq + 1, NULL, 10) != 0);
+            } else if (strcmp(line, "volume") == 0) {
+                float v = strtof(eq + 1, NULL);
+                if (v < 0.0f) v = 0.0f;
+                if (v > 1.0f) v = 1.0f;   // clamp hand-edited/out-of-range values
+                s->volume = v;
+            }
         }
         line = nl ? nl + 1 : NULL;
     }

@@ -10,14 +10,18 @@
 // State lives in a Settings context passed into every function (same pattern
 // as Scores): callers own the state, tests can run independent instances.
 
+#define SETTINGS_DEFAULT_VOLUME 0.7f   // master volume when nothing is saved
+
 typedef struct {
     bool music_on;              // music preference (M key); default: on
+    float volume;               // master volume 0..1; default: 0.7
     char override_path[1024];   // non-empty -> use instead of config dir
     bool last_save_ok;          // result of the most recent save attempt
 } Settings;
 
 // Load from disk. A missing or unparseable file leaves the defaults
-// (music on); only keys the module understands are applied.
+// (music on, volume 0.7); only keys the module understands are applied, and
+// the volume is clamped to [0, 1].
 void settings_load(Settings *s);
 
 // Persist the current values; returns whether the write reached disk and

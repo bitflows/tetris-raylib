@@ -119,8 +119,8 @@ typedef struct {
     Scores scores;                      // high-score table
     Settings settings;                  // persisted user settings (music preference)
     Audio audio;                        // audio device/sounds/music
-    float shot_toast;                   // F2 screenshot toast timer (seconds)
-    char shot_msg[1088];                // toast message: holds the full config path
+    float toast_timer;                  // transient toast timer (seconds)
+    char toast_msg[1088];               // toast text: holds long messages/paths
     Render3D r3d;                       // renderer state
 } App;
 
@@ -143,9 +143,9 @@ static void start_game(App *app, Game *g) {
 }
 
 // F2 (roadmap item 14): save the current frame as a PNG in the config dir.
-// The toast reports success or failure for ~2.5 s afterwards. Screenshots
-// always use the real config dir (settings override injection is for the
-// settings file itself, not for screenshots).
+// The toast reports success or failure afterwards. Screenshots always use
+// the real config dir (settings override injection is for the settings file
+// itself, not for screenshots).
 static void take_screenshot(App *app) {
     char path[1024];
     config_resolve_path(path, sizeof(path), NULL, "tetris3d/screenshot.png");
@@ -156,9 +156,9 @@ static void take_screenshot(App *app) {
         ok = ExportImage(img, path);
         UnloadImage(img);
     }
-    if (ok) snprintf(app->shot_msg, sizeof(app->shot_msg), "Screenshot saved: %s", path);
-    else    snprintf(app->shot_msg, sizeof(app->shot_msg), "Screenshot failed");
-    app->shot_toast = 2.5f;
+    if (ok) snprintf(app->toast_msg, sizeof(app->toast_msg), "Screenshot saved: %s", path);
+    else    snprintf(app->toast_msg, sizeof(app->toast_msg), "Screenshot failed");
+    app->toast_timer = 2.5f;
 }
 
 static void handle_input(App *app, Game *g, float dt) {
@@ -167,6 +167,23 @@ static void handle_input(App *app, Game *g, float dt) {
     if (IsKeyPressed(KEY_F11) ||
         (IsKeyPressed(KEY_ENTER) && IsKeyDown(KEY_LEFT_ALT)))
         ToggleFullscreen();
+
+    // Master volume (roadmap item 14): = / - (or the keypad equivalents),
+    // clamped to [0, 1], applied immediately and persisted with a toast.
+    float vol_delta = 0.0f;
+    if (IsKeyPressed(KEY_EQUAL) || IsKeyPressed(KEY_KP_ADD)) vol_delta = 0.1f;
+    else if (IsKeyPressed(KEY_MINUS) || IsKeyPressed(KEY_KP_SUBTRACT)) vol_delta = -0.1f;
+    if (vol_delta != 0.0f) {
+        float v = app->settings.volume + vol_delta;
+        if (v < 0.0f) v = 0.0f;
+        if (v > 1.0f) v = 1.0f;
+        app->settings.volume = v;
+        SetMasterVolume(v);
+        settings_save(&app->settings);
+        snprintf(app->toast_msg, sizeof(app->toast_msg), "Volume: %d%%",
+                 (int)(v * 100.0f + 0.5f));
+        app->toast_timer = 1.5f;
+    }
 
     // The menu -> play -> game-over flow, the pause rules and the music rules
     // are pure decisions in flow.c (roadmap item 5); main.c just applies them.
@@ -426,11 +443,12 @@ static void render_composite(App *app, Game *g, float time, bool show_menu,
                 DrawRectangle(0, 0, sw, sh, Fade(WHITE, app->flash * 0.6f));
             draw_hud(g, sw, sh, ui);
             draw_overlays(app, g, sw, sh, ui);
-            // F2 toast (roadmap item 14): solid for 1.5 s, then fades out.
-            if (app->shot_toast > 0.0f) {
-                float a = app->shot_toast > 1.0f ? 1.0f : app->shot_toast;
+            // Transient toast (F2 screenshot / volume changes, roadmap item
+            // 14): solid for 1.5 s, then fades out over the remaining time.
+            if (app->toast_timer > 0.0f) {
+                float a = app->toast_timer > 1.0f ? 1.0f : app->toast_timer;
                 int tf = (int)(16.0f * ui);
-                const char *m = app->shot_msg;
+                const char *m = app->toast_msg;
                 DrawText(m, sw / 2 - MeasureText(m, tf) / 2,
                          sh - (int)(56.0f * ui), tf, Fade(RAYWHITE, a));
             }
@@ -607,6 +625,8 @@ int main(void) {
     // starts playback, so this pauses it when the saved setting says off
     // (idempotent no-op when it says on).
     audio_music_set(&app.audio, app.settings.music_on);
+    // audio_init defaults the master volume to 0.7; apply the saved one.
+    SetMasterVolume(app.settings.volume);
     scores_load(&app.scores);
     app.glow_off = (getenv("NOGLOW") != NULL);   // hoisted: was re-read every frame
     // Optional graceful self-exit for smoke tests / coverage runs: close the
@@ -656,7 +676,7 @@ int main(void) {
                 app.flash -= dt * 1.6f;
                 if (app.flash < 0.0f) app.flash = 0.0f;
             }
-            if (app.shot_toast > 0.0f) app.shot_toast -= dt;
+            if (app.toast_timer > 0.0f) app.toast_timer -= dt;
             if (!game.paused) render3d_update_particles(&app.r3d, dt);
             camera = render3d_camera(&app.r3d, dt);
             render_composite(&app, &game, time, app.flow_state == FLOW_MENU,
