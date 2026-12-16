@@ -27,6 +27,8 @@ The gameplay is a classic 10×20 grid; the "3D" is in the presentation — a per
 - Procedurally synthesized sound effects and a full ~20 s Korobeiniki music
   arrangement (lead, bass, drums) — no audio asset files, everything is
   generated at startup (`M` toggles music)
+- Procedurally generated window icon (a T tetromino) — the build ships with
+  no asset files at all
 - Settings persistence: the music preference and master volume are stored in
   the user config directory and survive restarts
 - Horizontal auto-shift (DAS/ARR) for responsive movement

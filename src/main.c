@@ -100,6 +100,28 @@ static void view_unload(View *v) {
     v->w = 0;
 }
 
+// Procedural window icon (roadmap item 14): a T tetromino in its classic
+// purple on the game's dark background, with the usual 1 px grid gaps.
+// Generated at startup -- no asset files, keeping the build self-contained.
+static void set_window_icon(void) {
+    const int N = 32;
+    Image img = GenImageColor(N, N, (Color){ 6, 7, 14, 255 });
+    const Color purple = { 160, 0, 240, 255 };   // tetromino_color(TETROMINO_T)
+    static const int shape[3][3] = {
+        { 1, 1, 1 },
+        { 0, 1, 0 },
+        { 0, 0, 0 },
+    };
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 3; c++)
+            if (shape[r][c])
+                // 10 px slots with 9 px fills leave a 1 px gap; the 3x3 block
+                // sits centered in the 32 px icon (1 px margin).
+                ImageDrawRectangle(&img, 1 + c * 10, 1 + r * 10, 9, 9, purple);
+    SetWindowIcon(img);
+    UnloadImage(img);
+}
+
 // ----- application context (roadmap item 9) --------------------------------
 // Everything that used to live in file-level variables now lives in one App
 // struct that main() owns and passes into the frame functions: input timing,
@@ -608,6 +630,7 @@ int main(void) {
         }
     }
     InitWindow(win_w, win_h, "Tetris 3D");
+    set_window_icon();
     SetWindowMinSize(640, 360);   // below this the HUD gets cramped
     SetTargetFPS(60);
     SetExitKey(KEY_ESCAPE);
